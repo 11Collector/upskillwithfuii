@@ -24,6 +24,7 @@ const HIGHLIGHTS = [
   "41 บทความในการพัฒนาตัวเอง ธุรกิจ ชีวิต",
   "QR Code เชื่อมไปยัง Tools ช่วย Self-awareness",
   "ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด",
+  "แถมสิทธิ์ PRO ฟรี 1 เดือน",
 ];
 
 export default function EbookPage() {
@@ -192,7 +193,8 @@ export default function EbookPage() {
           >
             {checkoutLoading ? "กำลังเปิดหน้าชำระเงิน..." : user ? <><Lock size={15} />ซื้อ E-Book · 450 บาท</> : <>เข้าสู่ระบบเพื่อซื้อ · 450 บาท<ChevronRight size={15} /></>}
           </button>
-          <p className="text-xs text-center" style={{ color: "#aaa" }}>ชำระเงินผ่าน Stripe ด้วยบัตรหรือ PromptPay</p>
+          <p className="text-xs text-center" style={{ color: "#aaa" }}>ชำระผ่าน Stripe ด้วยบัตรหรือ PromptPay รับสิทธิ์ PRO ฟรี 1 เดือนหลังชำระสำเร็จ</p>
+          <p className="text-[11px] text-center" style={{ color: "#aaa" }}>สมาชิก PRO ปัจจุบันจะได้รับเดือนโบนัสต่อท้ายสิทธิ์ที่มีอยู่ · สมาชิก Lifetime ใช้งาน PRO ได้ตลอดอยู่แล้ว</p>
         </motion.div>
       )}
     </AnimatePresence>

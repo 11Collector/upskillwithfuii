@@ -7,6 +7,7 @@ import { onAuthStateChanged, User } from "firebase/auth";
 import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import { auth, db } from "@/lib/firebase";
 import { usePWAInstall } from "@/lib/pwa";
+import { hasEbookProBonus } from "@/lib/pro-access";
 import {
   loginWithGoogle,
   checkRedirectLoginResult,
@@ -167,6 +168,7 @@ export default function HomeClient() {
       Boolean(data.isLifetimeMember) ||
       Boolean(data.isFoundingMember) ||
       Boolean(data.isPro) ||
+      hasEbookProBonus(data) ||
       plan.startsWith("founding") ||
       plan === "yearly" ||
       plan === "lifetime" ||

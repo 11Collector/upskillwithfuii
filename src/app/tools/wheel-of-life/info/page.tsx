@@ -6,7 +6,7 @@ import { ArrowLeft, PieChart, CheckCircle2, BrainCircuit, LineChart, Sparkles, A
 export const metadata: Metadata = {
   title: "Wheel of Life: แบบประเมินวงล้อชีวิต 8 ด้าน และ AI Roadmap | Upskill Everyday",
   description: "เช็กสมดุลชีวิตด้วยเครื่องมือ Wheel of Life (วงล้อชีวิต 8 ด้าน) วิเคราะห์จุดอ่อน-จุดแข็ง พร้อมรับ AI Roadmap วางแผนพัฒนาตนเอง 7 วัน เพื่อสร้างสมดุลชีวิตที่แท้จริง ฟรี!",
-  keywords: ["wheel of life", "วงล้อชีวิต", "วงล้อชีวิต 8 ด้าน", "วงล้อชีวิต 10 ด้าน", "วงล้อสมดุลชีวิต", "สมดุลชีวิต", "ประเมินตัวเอง", "upskill"],
+  keywords: ["wheel of life", "วงล้อชีวิต", "วงล้อชีวิต 8 ด้าน", "วงล้อสมดุลชีวิต", "สมดุลชีวิต", "ประเมินตัวเอง", "upskill"],
 };
 
 const faqs = [
@@ -30,27 +30,6 @@ const faqs = [
             <p>
               <strong className="text-amber-800">ป้องกันภาวะหมดไฟ (Burnout):</strong> ช่วยให้รู้ว่าควรเติมพลังหรือลดภาระในมิติไหนก่อนที่จะสายเกินไป
             </p>
-          </div>
-        </div>
-      </div>
-    ),
-  },
-  {
-    question: "วงล้อชีวิตมีกี่ด้าน? (8 ด้าน vs 10 ด้าน ต่างกันอย่างไร?)",
-    schemaAnswer: "มาตรฐานสากลที่นิยมที่สุดคือ วงล้อชีวิต 8 ด้าน ซึ่งครอบคลุมชีวิตครบถ้วน ส่วนแบบ 10 ด้านเป็นการแตกย่อยรายละเอียดเพิ่มเติม การประเมิน 8 ด้านของ Upskill Everyday ออกแบบมาให้กระชับและเห็นภาพชัดเจนที่สุด",
-    content: (
-      <div className="space-y-3">
-        <p className="leading-relaxed">
-          ในทางสากล แบบจำลองมาตรฐานที่นิยมที่สุดคือ <strong>&quot;วงล้อชีวิต 8 ด้าน&quot;</strong> เพราะครอบคลุมทุกมิติชีวิตหลักอย่างสมดุล ไม่ซับซ้อนเกินไป
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
-          <div className="p-3 bg-white/80 rounded-xl border border-slate-100">
-            <strong className="text-slate-900 block mb-1">🎯 แบบ 8 ด้าน (มาตรฐาน)</strong>
-            <p className="text-xs text-slate-500 leading-normal">สุขภาพ, การเงิน, การงาน, ครอบครัว, สังคม, พัฒนาตนเอง, จิตใจ, การแบ่งปัน (ชัดเจนและทำตามง่ายที่สุด)</p>
-          </div>
-          <div className="p-3 bg-white/80 rounded-xl border border-slate-100">
-            <strong className="text-slate-900 block mb-1">🔍 แบบ 10 ด้าน</strong>
-            <p className="text-xs text-slate-500 leading-normal">เป็นการแตกย่อยเพิ่ม เช่น แยกความรักออกจากครอบครัว หรือแยกเวลาพักผ่อนออกจากสุขภาพ</p>
           </div>
         </div>
       </div>

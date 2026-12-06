@@ -3,6 +3,8 @@ import { adminDb } from '@/lib/firebase-admin';
 import { verifyAuthToken, isAuthError } from '@/lib/auth-middleware';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { logAiCall } from '@/lib/ai-logger';
+import { hasEbookProBonus } from '@/lib/pro-access';
+import { buildNoteSearchTokens } from '@/lib/note-search';
 
 function isProUser(userData: any) {
   const subscriptionStatus = userData.subscriptionStatus || userData.subscription_status || "";
@@ -12,7 +14,8 @@ function isProUser(userData: any) {
     userData.role === "premium" ||
     subscriptionTier === "pro" ||
     ["active", "trialing"].includes(subscriptionStatus) ||
-    Boolean(userData.isLifetimeMember)
+    Boolean(userData.isLifetimeMember) ||
+    hasEbookProBonus(userData)
   );
 }
 
@@ -112,10 +115,13 @@ ${userMessage}
     // Save to Firestore users/{uid}/second_brain
     const notesRef = adminDb.collection("users").doc(authResult.uid).collection("second_brain");
     const createdAtStr = new Date().toISOString();
+    const title = noteObj.title || "บันทึกสรุปจากการสนทนา";
+    const category = noteObj.category || "พัฒนาตัวเอง";
     const docRef = await notesRef.add({
-      title: noteObj.title || "บันทึกสรุปจากการสนทนา",
-      category: noteObj.category || "พัฒนาตัวเอง",
+      title,
+      category,
       content: content,
+      searchTokens: buildNoteSearchTokens(title, category, content),
       createdAt: createdAtStr,
       updatedAt: createdAtStr
     });

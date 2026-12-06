@@ -12,21 +12,6 @@ export default function Footer({ footerText, onOpenStory }: FooterProps) {
     <footer className="mx-auto mt-12 flex max-w-5xl flex-col items-center pb-12 sm:pb-16">
       <div className="mb-5 flex items-center justify-center gap-7 text-slate-500 sm:gap-8">
         <Link
-          href="https://x.com/FuiiThanawat"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="X"
-          className="group grid h-11 w-11 place-items-center rounded-full transition-all duration-300 hover:-translate-y-1 hover:bg-slate-900 hover:text-white hover:shadow-xl"
-        >
-          <svg viewBox="0 0 1200 1227" className="h-6 w-6" aria-hidden="true">
-            <path
-              fill="currentColor"
-              d="M714.16 519.28 1160.89 0h-105.86L667.14 450.89 357.33 0H0l468.49 681.82L0 1226.37h105.87l409.62-476.15 327.18 476.15H1200L714.16 519.28Zm-144.99 168.55-47.47-67.9L144.01 79.69h162.6l304.8 435.99 47.47 67.9 396.2 566.72h-162.6L569.17 687.83Z"
-            />
-          </svg>
-        </Link>
-
-        <Link
           href="https://www.instagram.com/upskillwithfuii/"
           target="_blank"
           rel="noopener noreferrer"
@@ -42,15 +27,23 @@ export default function Footer({ footerText, onOpenStory }: FooterProps) {
               strokeWidth="2"
               d="M7 2h10a5 5 0 0 1 5 5v10a5 5 0 0 1-5 5H7a5 5 0 0 1-5-5V7a5 5 0 0 1 5-5Z"
             />
-            <path
-              fill="none"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2"
-              d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37Z"
-            />
+            <path fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37Z" />
             <path fill="currentColor" d="M17.5 6.5h.01" />
+          </svg>
+        </Link>
+
+        <Link
+          href="https://x.com/FuiiThanawat"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="X"
+          className="group grid h-11 w-11 place-items-center rounded-full transition-all duration-300 hover:-translate-y-1 hover:bg-slate-900 hover:text-white hover:shadow-xl"
+        >
+          <svg viewBox="0 0 1200 1227" className="h-6 w-6" aria-hidden="true">
+            <path
+              fill="currentColor"
+              d="M714.16 519.28 1160.89 0h-105.86L667.14 450.89 357.33 0H0l468.49 681.82L0 1226.37h105.87l409.62-476.15 327.18 476.15H1200L714.16 519.28Zm-144.99 168.55-47.47-67.9L144.01 79.69h162.6l304.8 435.99 47.47 67.9 396.2 566.72h-162.6L569.17 687.83Z"
+            />
           </svg>
         </Link>
 

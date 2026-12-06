@@ -63,7 +63,7 @@ export const formatAnalysisText = (text: string) => {
 };
 
 // --- Component: AvatarDisplay (เวอร์ชันขยายขนาด ใหญ่สะใจคุณฟุ้ย! 🔥) ---
-export const AvatarDisplay = ({ currentLevel, gender, streak = 0, isCompact = false }: { currentLevel: number; gender: "male" | "female"; streak?: number; isCompact?: boolean }) => {
+export const AvatarDisplay = ({ currentLevel, gender, streak = 0, isCompact = false, outfitId = null }: { currentLevel: number; gender: "male" | "female"; streak?: number; isCompact?: boolean; outfitId?: string | null }) => {
   const avatarData = React.useMemo(() => {
     // 💡 Logic เลือกรูปเดิม
     const suffix = gender === 'female' ? '-w' : '';
@@ -77,6 +77,7 @@ export const AvatarDisplay = ({ currentLevel, gender, streak = 0, isCompact = fa
       return { image: `/avatars/legacy-static${suffix}.png`, glow: 'from-gold-500/30' };
     }
   }, [currentLevel, gender]);
+  const outfitLevel = currentLevel < 10 ? 0 : currentLevel < 20 ? 1 : currentLevel < 30 ? 2 : 3;
 
   return (
     <div className="relative flex items-center justify-center group/avatar p-6 isolate">
@@ -131,25 +132,37 @@ export const AvatarDisplay = ({ currentLevel, gender, streak = 0, isCompact = fa
       <div className={`absolute inset-0 bg-gradient-to-t ${avatarData.glow} to-transparent blur-[120px] rounded-full opacity-60 scale-110`} />
 
       {/* 👾 รูปอวตาร (ขยายขนาดใหม่ ใหญ่ขึ้นเยอะ!) */}
-      <AvatarImage src={avatarData.image} alt={`User Avatar Level ${currentLevel}`} isCompact={isCompact} />
+      <AvatarImage src={avatarData.image} alt={`User Avatar Level ${currentLevel}`} isCompact={isCompact} outfitId={outfitId} outfitLevel={outfitLevel} gender={gender} />
     </div>
   );
 };
 
 // 🖼️ Internal Component for handling image loading (Simplified for instant display)
-const AvatarImage = ({ src, alt, isCompact }: { src: string; alt: string; isCompact: boolean }) => {
+const AvatarImage = ({ src, alt, isCompact, outfitId, outfitLevel, gender }: { src: string; alt: string; isCompact: boolean; outfitId: string | null; outfitLevel: number; gender: "male" | "female" }) => {
+  const outfitSheet = outfitId === "navy-learning"
+    ? `/avatars/outfits/navy-learning-${gender}-${["rookie", "master", "architect", "legacy"][outfitLevel]}.png`
+    : null;
+
   return (
     <div className={`relative flex items-center justify-center ${isCompact ? "w-56 h-56" : "w-64 h-64"}`}>
-      <img
-        src={src}
-        alt={alt}
-        className="w-full h-full object-contain flex-shrink-0 relative z-10 drop-shadow-[0_20px_40px_rgba(0,0,0,0.5)]"
-        fetchPriority="high"
-        decoding="async"
-        onError={(e) => {
-          (e.target as HTMLImageElement).src = "/avatars/rookie-static.png";
-        }}
-      />
+      {outfitSheet ? (
+        <img
+          src={outfitSheet}
+          alt={`${alt} wearing the navy learning outfit`}
+          className="w-full h-full relative z-10 object-contain drop-shadow-[0_20px_40px_rgba(0,0,0,0.5)]"
+        />
+      ) : (
+        <img
+          src={src}
+          alt={alt}
+          className="w-full h-full object-contain flex-shrink-0 relative z-10 drop-shadow-[0_20px_40px_rgba(0,0,0,0.5)]"
+          fetchPriority="high"
+          decoding="async"
+          onError={(e) => {
+            (e.target as HTMLImageElement).src = "/avatars/rookie-static.png";
+          }}
+        />
+      )}
     </div>
   );
 };

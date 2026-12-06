@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
-import { FieldValue } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import { adminDb } from '@/lib/firebase-admin';
 import { verifyAuthToken, isAuthError } from '@/lib/auth-middleware';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { logAiCall } from '@/lib/ai-logger';
+import { hasEbookProBonus } from '@/lib/pro-access';
+import { buildNoteQueryTokens, buildNoteSearchTokens, scoreNoteMatch } from '@/lib/note-search';
 
 const FREE_DAILY_CHAT_LIMIT = 3;
 
@@ -97,7 +99,8 @@ function isProUser(userData: FirebaseFirestore.DocumentData) {
     userData.role === "premium" ||
     subscriptionTier === "pro" ||
     ["active", "trialing"].includes(subscriptionStatus) ||
-    Boolean(userData.isLifetimeMember)
+    Boolean(userData.isLifetimeMember) ||
+    hasEbookProBonus(userData)
   );
 }
 
@@ -190,9 +193,10 @@ export async function POST(req: Request) {
 
   try {
     // 🧠 1. Fetch relevant data (notes & quest log) in parallel to optimize latency
-    const notesRef = adminDb.collection("users").doc(authResult.uid).collection("second_brain");
-    const questLogRef = adminDb.collection("users").doc(authResult.uid).collection("quest_log");
-    const chatHistoryRef = adminDb.collection("users").doc(authResult.uid).collection("chat_history");
+    const userRef = adminDb.collection("users").doc(authResult.uid);
+    const notesRef = userRef.collection("second_brain");
+    const questLogRef = userRef.collection("quest_log");
+    const chatHistoryRef = userRef.collection("chat_history");
 
     let notesSnap = await notesRef.orderBy("updatedAt", "desc").limit(100).get().catch(() => null);
     if (!notesSnap || notesSnap.empty) {
@@ -214,10 +218,22 @@ export async function POST(req: Request) {
     }
 
     const cleanedMessage = lastUserMessage.trim().toLowerCase();
-    const isOverviewQuery = /(แผนผัง|ผังความคิด|สมองที่สอง|second\s*brain|mindmap|ภาพรวม|ความเชื่อมโยง|คลังโน้ต|คลังบันทึก|พลังบวก|สิ่งดีๆ|เรื่องดีๆ|3\s*สิ่งดีๆ|มีอะไรบ้าง|โน้ตทั้งหมด|บันทึกทั้งหมด)/i.test(cleanedMessage);
+    const isNoteCountQuery = /(กี่|จำนวน|เท่าไหร่|เท่าไร|นับ)/i.test(cleanedMessage)
+      && /(โน้ต|บันทึก|บทความ|สิ่งที่จด|เคยจด|second\s*brain|คลัง)/i.test(cleanedMessage);
+    const isOverviewQuery = isNoteCountQuery || /(แผนผัง|ผังความคิด|สมองที่สอง|second\s*brain|mindmap|ภาพรวม|ความเชื่อมโยง|คลังโน้ต|คลังบันทึก|พลังบวก|สิ่งดีๆ|เรื่องดีๆ|3\s*สิ่งดีๆ|มีอะไรบ้าง|โน้ตทั้งหมด|บันทึกทั้งหมด)/i.test(cleanedMessage);
 
     let relevantNotesContext = "";
     let allNotesIndexStr = "";
+    let noteCountContext = "";
+
+    if (isNoteCountQuery) {
+      try {
+        const countSnapshot = await notesRef.count().get();
+        noteCountContext = `- จำนวนรายการในคลัง Second Brain ของผู้ใช้: ${countSnapshot.data().count} รายการ (นับเอกสารทั้งหมด รวมฉบับร่าง)\n`;
+      } catch {
+        noteCountContext = "- ผู้ใช้ถามจำนวนรายการในคลัง Second Brain แต่การนับไม่สำเร็จ ห้ามเดาตัวเลข\n";
+      }
+    }
 
     // Only inject all notes index when user explicitly asks for an overview of their Second Brain
     if (notesSnap && !notesSnap.empty && isOverviewQuery) {
@@ -229,68 +245,102 @@ export async function POST(req: Request) {
       }
     }
 
-    if (notesSnap && !notesSnap.empty && !noteContext && !articleContext) {
+    if (!noteContext && !articleContext) {
+      const queryTokens = buildNoteQueryTokens(cleanedMessage);
       const matchedDocsMap = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+      const indexedSnap = queryTokens.length > 0
+        ? await notesRef.where("searchTokens", "array-contains-any", queryTokens).limit(100).get().catch(() => null)
+        : null;
+      indexedSnap?.docs.forEach((doc) => matchedDocsMap.set(doc.id, doc));
 
-      if (isOverviewQuery) {
+      const userDocSnap = await userRef.get().catch(() => null);
+      const userDbData = userDocSnap?.exists ? userDocSnap.data() || {} : {};
+
+      // Backfill old notes in bounded batches so the per-request read cost stays capped.
+      if (!userDbData.secondBrainSearchBackfillComplete) {
+        const cursorId = userDbData.secondBrainSearchCursorId as string | undefined;
+        let scanQuery: FirebaseFirestore.Query = notesRef.orderBy(FieldPath.documentId()).limit(100);
+        if (cursorId) {
+          const cursorSnap = await notesRef.doc(cursorId).get().catch(() => null);
+          if (cursorSnap?.exists) scanQuery = scanQuery.startAfter(cursorSnap);
+        }
+
+        const scanSnap = await scanQuery.get().catch(() => null);
+        if (scanSnap && !scanSnap.empty) {
+          const batch = adminDb.batch();
+          let writesNeeded = false;
+          scanSnap.docs.forEach((doc) => {
+            const data = doc.data();
+            if (!Array.isArray(data.searchTokens) || data.searchTokens.length === 0) {
+              writesNeeded = true;
+              batch.update(doc.ref, {
+                searchTokens: buildNoteSearchTokens(data.title || "", data.category || "", data.content || ""),
+              });
+            }
+            matchedDocsMap.set(doc.id, doc);
+          });
+          let batchSucceeded = true;
+          if (writesNeeded) {
+            try {
+              await batch.commit();
+            } catch {
+              batchSucceeded = false;
+            }
+          }
+
+          if (batchSucceeded) {
+            const reachedEnd = scanSnap.size < 100;
+            await userRef.set({
+              secondBrainSearchCursorId: reachedEnd ? FieldValue.delete() : scanSnap.docs[scanSnap.docs.length - 1].id,
+              secondBrainSearchBackfillComplete: reachedEnd,
+            }, { merge: true }).catch(() => {});
+          }
+        } else if (cursorId) {
+          await userRef.set({
+            secondBrainSearchCursorId: FieldValue.delete(),
+            secondBrainSearchBackfillComplete: true,
+          }, { merge: true }).catch(() => {});
+        } else {
+          await userRef.set({ secondBrainSearchBackfillComplete: true }, { merge: true }).catch(() => {});
+        }
+      }
+
+      if (isOverviewQuery && notesSnap && !notesSnap.empty) {
+        const isGratitudeQuery = /(พลังบวก|สิ่งดีๆ|เรื่องดีๆ|3\s*สิ่งดีๆ)/i.test(cleanedMessage);
         notesSnap.docs.forEach((doc) => {
           const data = doc.data();
-          const isGratitudeQuery = /(พลังบวก|สิ่งดีๆ|เรื่องดีๆ|3\s*สิ่งดีๆ)/i.test(cleanedMessage);
           if (!isGratitudeQuery || data.category === "พลังบวก" || (data.title || "").includes("สิ่งดีๆ")) {
             matchedDocsMap.set(doc.id, doc);
           }
         });
-      } else {
-        // Smart Thai & Multi-word Keyword Search
-        // Remove common Thai stopwords to isolate core query keywords
-        const stopWordsRegex = /(ใน|มี|เรื่อง|เกี่ยว|กับ|ให้|หน่อย|มั้ย|ไหม|ครับ|ค่ะ|บ้าง|ช่วย|หา|โน้ต|บันทึก|ที่|ของ|และ|หรือ|ดู|หน่อยนะ|อะไร|ตรงไหน|ลอง|ค้นหา|เปิด|ตอน|นี้|ว่า|ดี|คิด|แล้ว|ยัง|จะ|ได้|กัน)/g;
-        const strippedMessage = cleanedMessage.replace(stopWordsRegex, " ").trim();
-        const queryTokens = Array.from(new Set([
-          ...cleanedMessage.split(/[\s,，、/]+/).filter(w => w.length >= 3),
-          ...strippedMessage.split(/[\s,，、/]+/).filter(w => w.length >= 3)
-        ]));
-
-        notesSnap.docs.forEach((doc) => {
-          const data = doc.data();
-          const title = (data.title || "").trim().toLowerCase();
-          const category = (data.category || "").trim().toLowerCase();
-          const content = (data.content || "").toLowerCase();
-
-          // Only match notes that actually have content (prevent referencing empty notes)
-          if (title && title !== "บันทึกที่ไม่มีชื่อ" && content && content.trim().length >= 5) {
-            // Direct title or category matches (require title to be distinct, >= 4 chars)
-            if ((title.length >= 4 && cleanedMessage.includes(title)) || (cleanedMessage.length >= 4 && title.includes(cleanedMessage)) || (category === "พลังบวก" && cleanedMessage.includes("พลังบวก"))) {
-              matchedDocsMap.set(doc.id, doc);
-              return;
-            }
-
-            // Keyword token matching (token >= 3 chars for title, token >= 4 chars for content)
-            for (const token of queryTokens) {
-              if ((token.length >= 3 && title.includes(token)) || (token.length >= 4 && content.includes(token))) {
-                matchedDocsMap.set(doc.id, doc);
-                break;
-              }
-            }
-          }
-        });
+        if (isGratitudeQuery) {
+          const gratitudeSnap = await notesRef.where("category", "==", "พลังบวก").limit(100).get().catch(() => null);
+          gratitudeSnap?.docs.forEach((doc) => matchedDocsMap.set(doc.id, doc));
+        }
       }
 
-      if (matchedDocsMap.size > 0) {
-        relevantNotesContext = Array.from(matchedDocsMap.values()).slice(0, 5).map(doc => {
-          const data = doc.data();
-          return `--- บันทึกย่อ: ${data.title} ---\nหมวดหมู่: ${data.category || 'ทั่วไป'}\nเนื้อหา:\n${data.content || 'ไม่มีเนื้อหา'}\n`;
-        }).join("\n\n");
-      }
+      const matchingNotes = Array.from(matchedDocsMap.values())
+        .map((doc) => ({ doc, data: doc.data() }))
+        .filter(({ data }) => data.title && data.title !== "บันทึกที่ไม่มีชื่อ" && (data.content || "").trim().length >= 5)
+        .map(({ doc, data }) => ({
+          doc,
+          data,
+          score: scoreNoteMatch(data.title || "", data.category || "", data.content || "", cleanedMessage, queryTokens),
+        }))
+        .filter((item) => isOverviewQuery || item.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 5);
 
-      // Fetch AI Brain Scan Connections if available
-      const userDocSnap = await adminDb.collection("users").doc(authResult.uid).get().catch(() => null);
-      const userDbData = userDocSnap?.exists ? userDocSnap.data() || {} : {};
+      relevantNotesContext = matchingNotes.map(({ data }) =>
+        `--- บันทึกย่อ: ${data.title} ---\nหมวดหมู่: ${data.category || 'ทั่วไป'}\nเนื้อหา:\n${data.content || 'ไม่มีเนื้อหา'}\n`
+      ).join("\n\n");
+
       const storedSuggestions = userDbData.aiSuggestions || (userData as any)?.aiSuggestions || [];
-
       if (Array.isArray(storedSuggestions) && storedSuggestions.length > 0) {
+        const noteTitles = new Map(Array.from(matchedDocsMap.values()).map((doc) => [doc.id, doc.data().title || doc.id]));
         const connectionsList = storedSuggestions.map((sug: any) => {
-          const srcTitle = notesSnap?.docs.find(d => d.id === sug.source)?.data()?.title || sug.source;
-          const trgTitle = notesSnap?.docs.find(d => d.id === sug.target)?.data()?.title || sug.target;
+          const srcTitle = noteTitles.get(sug.source) || sug.source;
+          const trgTitle = noteTitles.get(sug.target) || sug.target;
           return `- [${srcTitle}] ↔ [${trgTitle}] (ความสัมพันธ์ ${sug.score || 80}%): ${sug.reason || 'เกี่ยวกับแนวคิดเดียวกัน'}`;
         }).join("\n");
         relevantNotesContext += `\n\n--- เส้นเชื่อมโยงความคิดที่สแกนพบแล้วในแผนผัง (AI Scan Connections) ---\n${connectionsList}\n`;
@@ -374,6 +424,7 @@ ${noteContext.content}
         notesInfoStr += `- สารบัญหัวข้อบันทึกทั้งหมดใน Second Brain ของผู้ใช้ (Second Brain Index):\n${allNotesIndexStr}\n(หากผู้ใช้ถามถึงบันทึกอื่นๆ ในนี้ ให้ตอบรับและให้คำแนะนำตามหัวข้อได้เลย)\n`;
       }
     }
+    if (noteCountContext) notesInfoStr += noteCountContext;
 
     let articleInfoStr = "";
     if (articleContext) {

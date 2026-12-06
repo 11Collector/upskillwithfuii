@@ -63,10 +63,14 @@ export default function HeroSection({
           <div className="relative shrink-0">
             <div className="absolute inset-0 bg-red-600/20 blur-xl rounded-full scale-75 group-hover:scale-110 transition-transform duration-500" />
             <Image
-              src={user.photoURL || "/default-avatar.png"}
+              src={user.photoURL || "/fuii-avatar.webp"}
               alt="Profile"
               width={96}
               height={96}
+              onError={(event) => {
+                event.currentTarget.onerror = null;
+                event.currentTarget.src = "/fuii-avatar.webp";
+              }}
               className="relative w-24 h-24 rounded-full border-[6px] border-white shadow-xl object-cover"
             />
           </div>

@@ -11,6 +11,7 @@ import { onAuthStateChanged, User } from "firebase/auth";
 
 import { Inter, Geist_Mono } from "next/font/google";
 import { getCalendarWeekId, getStartOfMonday } from "@/utils/dashboardHelpers";
+import { hasEbookProBonus } from "@/lib/pro-access";
 const inter = Inter({ subsets: ["latin"] });
 const geist_mono = Geist_Mono({ subsets: ["latin"], weight: ["900"] });
 
@@ -52,7 +53,8 @@ export default function FocusRoomPage() {
     userData?.role === "premium" ||
     subscriptionTier === "pro" ||
     ["active", "trialing"].includes(subscriptionStatus) ||
-    Boolean(userData?.isLifetimeMember);
+    Boolean(userData?.isLifetimeMember) ||
+    hasEbookProBonus(userData);
 
   // Update currentTime every second for UI purposes
   useEffect(() => {

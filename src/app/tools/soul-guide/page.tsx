@@ -12,6 +12,7 @@ import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { db, auth } from "@/lib/firebase";
 import { doc, getDoc, getDocs, collection, query, where, orderBy, limit, setDoc, increment, addDoc, serverTimestamp, onSnapshot, deleteDoc, updateDoc } from "firebase/firestore";
 import { onAuthStateChanged, User } from "firebase/auth";
+import { hasEbookProBonus } from "@/lib/pro-access";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
@@ -127,7 +128,8 @@ export default function SoulGuidePage() {
               baseData.role === "premium" ||
               subscriptionTier === "pro" ||
               ["active", "trialing"].includes(subscriptionStatus) ||
-              !!baseData.isLifetimeMember;
+              !!baseData.isLifetimeMember ||
+              hasEbookProBonus(baseData);
             const todayKey = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
             const usedToday = baseData.aiMentorDailyDate === todayKey ? Number(baseData.aiMentorDailyCount || 0) : 0;
 

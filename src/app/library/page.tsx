@@ -10,6 +10,7 @@ import {
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Suspense } from "react";
+import { hasEbookProBonus } from "@/lib/pro-access";
 
 // ✅ 1. นำเข้าข้อมูล
 import { mockArticles } from "@/constants/article";
@@ -1768,7 +1769,8 @@ ${noteContent}`;
                 userData?.role === "premium" ||
                 subscriptionTier === "pro" ||
                 ["active", "trialing"].includes(subscriptionStatus) ||
-                Boolean(userData?.isLifetimeMember);
+                Boolean(userData?.isLifetimeMember) ||
+                hasEbookProBonus(userData);
 
               setIsProMember(isPro);
 

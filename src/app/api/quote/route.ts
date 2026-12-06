@@ -4,6 +4,7 @@ import { verifyAuthToken, isAuthError } from '@/lib/auth-middleware';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { logAiCall } from '@/lib/ai-logger';
 import { adminDb } from '@/lib/firebase-admin';
+import { hasEbookProBonus } from '@/lib/pro-access';
 
 const QuoteSchema = z.object({
   prompt: z.string().min(1).max(100000),
@@ -42,7 +43,8 @@ export async function POST(req: Request) {
       userData.role === "premium" ||
       subscriptionTier === "pro" ||
       ["active", "trialing"].includes(subscriptionStatus) ||
-      Boolean(userData.isLifetimeMember);
+      Boolean(userData.isLifetimeMember) ||
+      hasEbookProBonus(userData);
 
     if (!isProMember) {
       const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });

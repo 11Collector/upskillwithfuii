@@ -1,6 +1,7 @@
 import { db } from "@/lib/firebase";
 import { collection, query, where, orderBy, limit, getDocs, doc, getDoc, setDoc, DocumentData, QuerySnapshot, DocumentSnapshot } from "firebase/firestore";
 import { calculateRelativeWeek, parseJoinDate } from "@/utils/dashboardHelpers";
+import { hasEbookProBonus } from "@/lib/pro-access";
 
 export const fetchDashboardData = async (uid: string, email: string | null, displayName?: string | null) => {
   try {
@@ -43,7 +44,8 @@ export const fetchDashboardData = async (uid: string, email: string | null, disp
       subscriptionTier === "pro" ||
       ["active", "trialing"].includes(subscriptionStatus) ||
       Boolean(userData.isLifetimeMember) ||
-      Boolean(userData.isFoundingMember);
+      Boolean(userData.isFoundingMember) ||
+      hasEbookProBonus(userData);
 
     if (isPro && (userData.memberNumber === undefined || userData.memberNumber === null)) {
       try {

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase-admin";
+import { grantEbookProMonth } from "@/lib/ebook-pro-bonus";
 
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY, {
@@ -111,11 +112,7 @@ export async function POST(req: Request) {
     if (event.type === "checkout.session.completed") {
       const session = event.data.object as Stripe.Checkout.Session;
       if (session.metadata?.type === "ebook" && session.metadata.userId && session.payment_status === "paid") {
-        await adminDb.collection("users").doc(session.metadata.userId).set({
-          ebookPurchased: true,
-          ebookPurchasedAt: FieldValue.serverTimestamp(),
-          ebookStripeSessionId: session.id,
-        }, { merge: true });
+        await grantEbookProMonth(session.metadata.userId, session.id);
         return NextResponse.json({ received: true });
       }
       if (session.metadata?.type === "pro_membership" && session.metadata.userId) {
@@ -157,11 +154,7 @@ export async function POST(req: Request) {
     if (event.type === "checkout.session.async_payment_succeeded") {
       const session = event.data.object as Stripe.Checkout.Session;
       if (session.metadata?.type === "ebook" && session.metadata.userId) {
-        await adminDb.collection("users").doc(session.metadata.userId).set({
-          ebookPurchased: true,
-          ebookPurchasedAt: FieldValue.serverTimestamp(),
-          ebookStripeSessionId: session.id,
-        }, { merge: true });
+        await grantEbookProMonth(session.metadata.userId, session.id);
       }
     }
 

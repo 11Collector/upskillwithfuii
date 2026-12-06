@@ -10,6 +10,8 @@ import {
 import Link from "next/link";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Suspense } from "react";
+import { hasEbookProBonus } from "@/lib/pro-access";
+import { buildNoteSearchTokens } from "@/lib/note-search";
 
 // ✅ 1. นำเข้าข้อมูล
 import { mockArticles } from "@/constants/article";
@@ -1165,6 +1167,7 @@ function SecondBrainContent() {
           const existingDocRef = doc(db, "users", user.uid, "second_brain", existingTodayNote.id);
           await updateDoc(existingDocRef, {
             content,
+            searchTokens: buildNoteSearchTokens(title, "พลังบวก", content),
             updatedAt: createdAtStr
           });
           targetNoteId = existingTodayNote.id;
@@ -1173,6 +1176,7 @@ function SecondBrainContent() {
             title,
             content,
             category: "พลังบวก",
+            searchTokens: buildNoteSearchTokens(title, "พลังบวก", content),
             createdAt: createdAtStr,
             updatedAt: createdAtStr
           });
@@ -1744,6 +1748,7 @@ function SecondBrainContent() {
           title: noteTitle.trim() || "บันทึกที่ไม่มีชื่อ",
           content: noteContent,
           category: noteCategory,
+          searchTokens: buildNoteSearchTokens(noteTitle.trim() || "บันทึกที่ไม่มีชื่อ", noteCategory, noteContent),
           updatedAt: new Date().toISOString()
         });
 
@@ -2068,7 +2073,8 @@ ${noteContent}`;
                 userData?.role === "premium" ||
                 subscriptionTier === "pro" ||
                 ["active", "trialing"].includes(subscriptionStatus) ||
-                Boolean(userData?.isLifetimeMember);
+                Boolean(userData?.isLifetimeMember) ||
+                hasEbookProBonus(userData);
 
               setIsProMember(isPro);
 

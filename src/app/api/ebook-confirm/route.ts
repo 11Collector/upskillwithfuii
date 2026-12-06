@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
-import { FieldValue } from "firebase-admin/firestore";
 import { z } from "zod";
-import { adminDb } from "@/lib/firebase-admin";
 import { verifyAuthToken, isAuthError } from "@/lib/auth-middleware";
+import { grantEbookProMonth } from "@/lib/ebook-pro-bonus";
 
 const Schema = z.object({ sessionId: z.string().min(1) });
 const stripe = process.env.STRIPE_SECRET_KEY
@@ -25,12 +24,8 @@ export async function POST(req: Request) {
     if (session.payment_status !== "paid") {
       return NextResponse.json({ error: "กำลังรอยืนยันการชำระเงิน หากจ่ายผ่าน PromptPay กรุณารอสักครู่แล้วรีเฟรชหน้านี้" }, { status: 409 });
     }
-    await adminDb.collection("users").doc(authResult.uid).set({
-      ebookPurchased: true,
-      ebookPurchasedAt: FieldValue.serverTimestamp(),
-      ebookStripeSessionId: session.id,
-    }, { merge: true });
-    return NextResponse.json({ hasAccess: true });
+    const proBonusUntil = await grantEbookProMonth(authResult.uid, session.id);
+    return NextResponse.json({ hasAccess: true, proBonusUntil });
   } catch (error) {
     console.error("E-book checkout confirmation failed:", error instanceof Error ? error.message : error);
     return NextResponse.json({ error: "ยืนยันการชำระเงินไม่สำเร็จ" }, { status: 500 });

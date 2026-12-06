@@ -11,6 +11,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { signOut } from "firebase/auth";
 import React from 'react'
 import { results as LIBRARY_SOULS_RESULTS } from "@/data/librarySoulsResults";
+import { hasEbookProBonus } from "@/lib/pro-access";
 import { ghostResults } from "@/data/ghostResults";
 import { mockArticles } from "@/constants/article";
 
@@ -1091,7 +1092,8 @@ Day 21: [กิจกรรม]
     userData?.role === "premium" ||
     subscriptionTier === "pro" ||
     ["active", "trialing"].includes(subscriptionStatus) ||
-    !!userData?.isLifetimeMember;
+    !!userData?.isLifetimeMember ||
+    hasEbookProBonus(userData);
   const hasHabitMasterTools = currentLevel >= 10;
   const shouldShowMembershipStatus = activeTab === "home" && (isPhase3Completed || isRealLifeEntered);
   const shouldShowHomeHeader = activeTab === "home" && !(isPhase3Completed && !isRealLifeEntered);
@@ -4388,7 +4390,7 @@ Day 21: [กิจกรรม]
       <div className={`relative z-0 mb-2 ${isCompact ? "mt-2 sm:mt-4 h-33 sm:h-48" : "mt-4 h-48"} flex justify-center items-end`}>
         <div className="absolute inset-0 bg-blue-500/10 blur-[100px] rounded-full scale-100" />
         <div className={`relative z-10 translate-y-[4px] max-w-[500px] ${isCompact ? "scale-[0.68] sm:scale-[0.85]" : "scale-[0.85]"} origin-bottom`}>
-          <AvatarDisplay currentLevel={currentLevel} gender={gender} streak={streakCount} isCompact={isCompact} />
+          <AvatarDisplay currentLevel={currentLevel} gender={gender} streak={streakCount} isCompact={isCompact} outfitId={userData?.equippedAvatarOutfit || null} />
         </div>
 
         {lastMoney?.resultKey && (
@@ -5134,9 +5136,13 @@ Day 21: [กิจกรรม]
                     {/* Left: Avatar with floating Trophy icon */}
                     <div className="relative shrink-0">
                       <img
-                        src={user?.photoURL || "/default-avatar.png"}
+                        src={user?.photoURL || "/fuii-avatar.webp"}
                         alt="Profile"
                         referrerPolicy="no-referrer"
+                        onError={(event) => {
+                          event.currentTarget.onerror = null;
+                          event.currentTarget.src = "/fuii-avatar.webp";
+                        }}
                         className={`w-10 h-10 rounded-full shadow-md shrink-0 transition-all duration-300 ${
                           userData?.isFoundingMember 
                             ? "border-2 border-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.5)]" 
@@ -5595,7 +5601,7 @@ Day 21: [กิจกรรม]
 
                       {/* 1. รูป Avatar หลัก */}
                       <div className="relative z-10 translate-y-[2px]">
-                        <AvatarDisplay currentLevel={currentLevel} gender={gender} streak={streakCount} />
+                        <AvatarDisplay currentLevel={currentLevel} gender={gender} streak={streakCount} outfitId={userData?.equippedAvatarOutfit || null} />
                       </div>
 
                       {/* 🐾 สัตว์เลี้ยง (หน้า Dashboard) - โชว์ทันที ไม่มี Fade-in */}
@@ -9646,7 +9652,7 @@ Day 21: [กิจกรรม]
                   {/* 👤 Large Avatar - ปรับสเกลให้ยืดหยุ่นตามหน้าจอ */}
                   <div className="relative mb-0 flex flex-col items-center flex-1 justify-start pt-0">
                     <div className="relative z-0 scale-[1.0] sm:scale-[1.15] origin-bottom -translate-y-5">
-                      <AvatarDisplay currentLevel={currentLevel} gender={gender} streak={streakCount} isCompact={true} />
+                      <AvatarDisplay currentLevel={currentLevel} gender={gender} streak={streakCount} isCompact={true} outfitId={userData?.equippedAvatarOutfit || null} />
                     </div>
                   </div>
 

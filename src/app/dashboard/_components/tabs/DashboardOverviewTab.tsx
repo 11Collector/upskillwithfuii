@@ -93,9 +93,13 @@ export const DashboardOverviewTab: React.FC<OverviewTabProps> = ({
             <div className="flex items-center justify-between bg-white/5 p-1.5 pl-2 pr-4 rounded-full border border-white/10 backdrop-blur-sm shadow-xl w-auto min-w-[220px] hover:bg-white/10 transition-colors">
               <div className="flex items-center gap-3 min-w-0 text-left flex-1">
                 <img
-                  src={user?.photoURL || "/default-avatar.png"}
+                  src={user?.photoURL || "/fuii-avatar.webp"}
                   alt="Profile"
                   referrerPolicy="no-referrer"
+                  onError={(event) => {
+                    event.currentTarget.onerror = null;
+                    event.currentTarget.src = "/fuii-avatar.webp";
+                  }}
                   className="w-9 h-9 rounded-full border-2 border-slate-50 shadow-md shrink-0"
                 />
 

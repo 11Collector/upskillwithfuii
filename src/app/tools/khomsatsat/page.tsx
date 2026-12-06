@@ -11,6 +11,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 // 💡 1. อย่าลืม Import (ถ้ายังไม่มี)
 import { auth } from '@/lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
+import { hasEbookProBonus } from '@/lib/pro-access';
 import AssessmentResultCTA from '@/app/components/AssessmentResultCTA';
 import { useAssessmentMode } from "@/context/AssessmentContext";
 
@@ -191,7 +192,8 @@ export default function SwipeQuoteApp() {
                 data?.role === "premium" ||
                 subscriptionTier === "pro" ||
                 ["active", "trialing"].includes(subscriptionStatus) ||
-                Boolean(data?.isLifetimeMember)
+                Boolean(data?.isLifetimeMember) ||
+                hasEbookProBonus(data)
               );
             }
           } catch (error) {
