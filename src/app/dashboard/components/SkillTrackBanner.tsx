@@ -152,6 +152,7 @@ export default function SkillTrackBanner({
   const [selectedTrackForChoice, setSelectedTrackForChoice] = useState<string | null>(null);
   const [timeLeftStr, setTimeLeftStr] = useState<string>("");
   const activeTrack = activeTrackId ? SKILL_TRACKS[activeTrackId] : null;
+  const queuedTrack = nextTrackId ? SKILL_TRACKS[nextTrackId] || activeTrack : activeTrack;
 
   useEffect(() => {
     const updateTimer = () => {
@@ -272,7 +273,7 @@ export default function SkillTrackBanner({
             <div className="flex items-center justify-between gap-2.5 relative z-10 mb-3">
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center shrink-0 shadow-inner">
-                  {getTrackIcon(activeTrack.id, 20)}
+                  {getTrackIcon(queuedTrack?.id || activeTrack.id, 20)}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 mb-0.5">
@@ -281,7 +282,7 @@ export default function SkillTrackBanner({
                     </span>
                   </div>
                   <h3 className="text-sm sm:text-base font-black text-white leading-tight truncate">
-                    {activeTrack.title}
+                    {queuedTrack?.title || activeTrack.title}
                   </h3>
                 </div>
               </div>
@@ -307,7 +308,7 @@ export default function SkillTrackBanner({
             <div className="pt-3 border-t border-white/10 relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-2 text-slate-300 font-medium">
                 <CheckCircle2 size={16} className="text-emerald-400 shrink-0" />
-                <span>เนื่องจากวันนี้ทำภารกิจไปแล้ว! <strong>Day 1</strong> จะเริ่มวันพรุ่งนี้ 00:00 น.</span>
+                <span>วันนี้ทำภารกิจไปแล้ว จึงใช้ Quest ชุดเดิมต่อก่อน — วิชาใหม่เริ่ม <strong>Day 1 พรุ่งนี้ 00:00 น.</strong></span>
               </div>
               {timeLeftStr && (
                 <span className="shrink-0 px-2.5 py-1 rounded-full bg-amber-400/10 border border-amber-400/30 text-amber-300 font-black text-[11px]">

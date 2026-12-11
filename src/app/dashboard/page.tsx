@@ -1383,14 +1383,18 @@ Day 21: [กิจกรรม]
 
           // 🎓 Advance & Lock Today's Skill Track ID & Day for the New Day
           let activeTrack = userData.activeSkillTrackId || null;
+          const isStartingQueuedTrack = !!activeTrack && activeTrack !== (userData.todaySkillTrackId || null);
           const trackCurrentDay = userData.skillTrackCurrentDay || 1;
           const completedDays = Array.isArray(userData.skillTrackCompletedDays) ? userData.skillTrackCompletedDays : [];
 
-          if (activeTrack !== userData.todaySkillTrackId) {
+          if (isStartingQueuedTrack) {
             // 🎓 Transitioning to a new queued track on rollover!
+            updates.skillTrackCurrentDay = 1;
             updates.skillTrackCompletedDays = [];
+            setSkillTrackCurrentDay(1);
             setSkillTrackCompletedDays([]);
             if (typeof window !== "undefined") {
+              localStorage.setItem("skillTrackCurrentDay", "1");
               localStorage.setItem("skillTrackCompletedDays", JSON.stringify([]));
             }
           } else if (completedDays.length >= 7) {
@@ -1405,8 +1409,8 @@ Day 21: [กิจกรรม]
             setSkillTrackCompletedDays([]);
           }
 
-          let nextTrackDay = trackCurrentDay;
-          if (activeTrack && trackCurrentDay < 7) {
+          let nextTrackDay = isStartingQueuedTrack ? 1 : trackCurrentDay;
+          if (activeTrack && !isStartingQueuedTrack && trackCurrentDay < 7) {
             nextTrackDay = Math.min(7, trackCurrentDay + 1);
             updates.skillTrackCurrentDay = nextTrackDay;
             setSkillTrackCurrentDay(nextTrackDay);
@@ -5136,12 +5140,12 @@ Day 21: [กิจกรรม]
                     {/* Left: Avatar with floating Trophy icon */}
                     <div className="relative shrink-0">
                       <img
-                        src={user?.photoURL || "/fuii-avatar.webp"}
+                        src={user?.photoURL || "/default-profile.svg"}
                         alt="Profile"
                         referrerPolicy="no-referrer"
                         onError={(event) => {
                           event.currentTarget.onerror = null;
-                          event.currentTarget.src = "/fuii-avatar.webp";
+                          event.currentTarget.src = "/default-profile.svg";
                         }}
                         className={`w-10 h-10 rounded-full shadow-md shrink-0 transition-all duration-300 ${
                           userData?.isFoundingMember 
@@ -9282,9 +9286,9 @@ Day 21: [กิจกรรม]
                     onClick={() => setMentorWelcomeTrack(null)}
                     className={`mt-6 w-full py-3.5 rounded-2xl bg-gradient-to-r ${modalTheme.buttonGradient} font-black text-sm transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-2`}
                   >
-                    <Sparkles size={16} />
-                    <span>เริ่มต้นฝึกฝน Day 1 ทันที</span>
-                    <ArrowRight size={16} />
+                    {completedQuests.length > 0 ? <Clock size={16} /> : <Sparkles size={16} />}
+                    <span>{completedQuests.length > 0 ? "รับทราบ · เริ่มพรุ่งนี้" : "เริ่มฝึกฝน Day 1"}</span>
+                    {completedQuests.length === 0 && <ArrowRight size={16} />}
                   </button>
                 </div>
               </motion.div>
