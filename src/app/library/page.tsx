@@ -1724,7 +1724,11 @@ ${noteContent}`;
         }));
 
         if (fetchedArticles.length > 0) {
-          setArticles(fetchedArticles);
+          const fetchedSlugs = new Set(fetchedArticles.map((article: any) => article.slug).filter(Boolean));
+          const localOnlyArticles = mockArticles
+            .filter(article => !fetchedSlugs.has(article.slug))
+            .sort((a, b) => b.id - a.id);
+          setArticles([...localOnlyArticles, ...fetchedArticles]);
         } else {
           setArticles(mockArticles);
         }
