@@ -6,9 +6,74 @@ import { verifyAuthToken, isAuthError } from '@/lib/auth-middleware';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { logAiCall } from '@/lib/ai-logger';
 import { hasEbookProBonus } from '@/lib/pro-access';
-import { buildNoteQueryTokens, buildNoteSearchTokens, scoreNoteMatch } from '@/lib/note-search';
+import { buildNoteQueryTokens, buildNoteSearchTokens, NOTE_SEARCH_INDEX_VERSION, scoreNoteMatch } from '@/lib/note-search';
 
 const FREE_DAILY_CHAT_LIMIT = 3;
+const NOTE_MATCH_CANDIDATE_LIMIT = 500;
+const NOTE_SEARCH_BACKFILL_BATCH_SIZE = 200;
+
+type RequestedNoteDate = { day: number; month: number; year?: number };
+
+const NOTE_MONTHS: Array<[string, number]> = [
+  ["january", 1], ["jan", 1], ["มกราคม", 1], ["ม.ค.", 1], ["มค", 1],
+  ["february", 2], ["feb", 2], ["กุมภาพันธ์", 2], ["ก.พ.", 2], ["กพ", 2],
+  ["march", 3], ["mar", 3], ["มีนาคม", 3], ["มี.ค.", 3], ["มีค", 3],
+  ["april", 4], ["apr", 4], ["เมษายน", 4], ["เม.ย.", 4], ["เมย", 4],
+  ["may", 5], ["พฤษภาคม", 5], ["พ.ค.", 5], ["พค", 5],
+  ["june", 6], ["jun", 6], ["มิถุนายน", 6], ["มิ.ย.", 6], ["มิย", 6],
+  ["july", 7], ["jul", 7], ["กรกฎาคม", 7], ["ก.ค.", 7], ["กค", 7],
+  ["august", 8], ["aug", 8], ["สิงหาคม", 8], ["ส.ค.", 8], ["สค", 8],
+  ["september", 9], ["sep", 9], ["กันยายน", 9], ["ก.ย.", 9], ["กย", 9],
+  ["october", 10], ["oct", 10], ["ตุลาคม", 10], ["ต.ค.", 10], ["ตค", 10],
+  ["november", 11], ["nov", 11], ["พฤศจิกายน", 11], ["พ.ย.", 11], ["พย", 11],
+  ["december", 12], ["dec", 12], ["ธันวาคม", 12], ["ธ.ค.", 12], ["ธค", 12],
+];
+
+function extractRequestedNoteDate(value: string): RequestedNoteDate | null {
+  const monthPattern = NOTE_MONTHS
+    .map(([name]) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .sort((a, b) => b.length - a.length)
+    .join("|");
+  const match = value.match(new RegExp(`(?:วันที่\\s*)?(\\d{1,2})\\s*(${monthPattern})(?:\\s*(\\d{2,4}))?`, "i"));
+  if (!match) return null;
+
+  const monthName = match[2].toLocaleLowerCase("th-TH");
+  const month = NOTE_MONTHS.find(([name]) => name.toLocaleLowerCase("th-TH") === monthName)?.[1];
+  const day = Number(match[1]);
+  if (!month || day < 1 || day > 31) return null;
+
+  let year = match[3] ? Number(match[3]) : undefined;
+  if (year !== undefined) {
+    if (year >= 2400) year -= 543;
+    else if (year < 100) year += 2000;
+  }
+
+  return { day, month, year };
+}
+
+function noteMatchesRequestedDate(data: FirebaseFirestore.DocumentData, requested: RequestedNoteDate): boolean {
+  const matches = (candidate: RequestedNoteDate | null) => Boolean(
+    candidate && candidate.day === requested.day && candidate.month === requested.month
+    && (requested.year === undefined || candidate.year === requested.year)
+  );
+  if (matches(extractRequestedNoteDate(data.title || ""))) return true;
+
+  const createdAt = data.createdAt;
+  const createdDate = createdAt && typeof createdAt.toDate === "function"
+    ? createdAt.toDate()
+    : createdAt ? new Date(createdAt) : null;
+  if (!createdDate) return false;
+  if (!Number.isFinite(createdDate.getTime())) return false;
+
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Bangkok",
+    day: "numeric",
+    month: "numeric",
+    year: "numeric",
+  }).formatToParts(createdDate);
+  const dateParts = Object.fromEntries(parts.map((part) => [part.type, Number(part.value)]));
+  return matches({ day: dateParts.day, month: dateParts.month, year: dateParts.year });
+}
 
 const ChatSchema = z.object({
   messages: z.array(z.object({ role: z.enum(["user", "assistant", "system"]), content: z.string() })),
@@ -198,14 +263,25 @@ export async function POST(req: Request) {
     const questLogRef = userRef.collection("quest_log");
     const chatHistoryRef = userRef.collection("chat_history");
 
-    let notesSnap = await notesRef.orderBy("updatedAt", "desc").limit(100).get().catch(() => null);
-    if (!notesSnap || notesSnap.empty) {
-      notesSnap = await notesRef.limit(100).get().catch(() => null);
+    const lastUserMessage = messages[messages.length - 1]?.content || "";
+    const cleanedMessage = lastUserMessage.trim().toLowerCase();
+    const isNoteCountQuery = /(กี่|จำนวน|เท่าไหร่|เท่าไร|นับ)/i.test(cleanedMessage)
+      && /(โน้ต|บันทึก|บทความ|สิ่งที่จด|เคยจด|second\s*brain|คลัง)/i.test(cleanedMessage);
+    const isOverviewQuery = isNoteCountQuery || /(แผนผัง|ผังความคิด|สมองที่สอง|second\s*brain|mindmap|ภาพรวม|ความเชื่อมโยง|คลังโน้ต|คลังบันทึก|พลังบวก|สิ่งดีๆ|เรื่องดีๆ|3\s*สิ่งดีๆ|มีอะไรบ้าง|โน้ตทั้งหมด|บันทึกทั้งหมด)/i.test(cleanedMessage);
+    const isGratitudeQuery = /(พลังบวก|สิ่งดีๆ|เรื่องดีๆ|3\s*สิ่งดีๆ)/i.test(cleanedMessage);
+    const requestedNoteDate = extractRequestedNoteDate(cleanedMessage);
+    const needsNotesOverview = (isOverviewQuery || Boolean(requestedNoteDate)) && !isNoteCountQuery;
+    const needsNotesIndex = needsNotesOverview && /(แผนผัง|ผังความคิด|สมองที่สอง|second\s*brain|mindmap|ภาพรวม|ความเชื่อมโยง|คลังโน้ต|คลังบันทึก|มีอะไรบ้าง|โน้ตทั้งหมด|บันทึกทั้งหมด)/i.test(cleanedMessage);
+
+    let notesSnap = needsNotesOverview
+      ? await notesRef.orderBy("updatedAt", "desc").limit(requestedNoteDate ? NOTE_MATCH_CANDIDATE_LIMIT : needsNotesIndex ? 300 : 100).get().catch(() => null)
+      : null;
+    if (needsNotesOverview && (!notesSnap || notesSnap.empty)) {
+      notesSnap = await notesRef.limit(requestedNoteDate ? NOTE_MATCH_CANDIDATE_LIMIT : needsNotesIndex ? 300 : 100).get().catch(() => null);
     }
     const questLogSnap = await questLogRef.orderBy("createdAt", "desc").limit(10).get().catch(() => null);
     
     // Save user message to chat_history via adminDb to ensure it is always saved reliably
-    const lastUserMessage = messages[messages.length - 1]?.content || "";
     const userMsgNow = Date.now();
     if (lastUserMessage.trim()) {
       chatHistoryRef.add({
@@ -216,11 +292,6 @@ export async function POST(req: Request) {
         timestamp: FieldValue.serverTimestamp(),
       }).catch(err => console.error("Failed to save user msg via adminDb:", err));
     }
-
-    const cleanedMessage = lastUserMessage.trim().toLowerCase();
-    const isNoteCountQuery = /(กี่|จำนวน|เท่าไหร่|เท่าไร|นับ)/i.test(cleanedMessage)
-      && /(โน้ต|บันทึก|บทความ|สิ่งที่จด|เคยจด|second\s*brain|คลัง)/i.test(cleanedMessage);
-    const isOverviewQuery = isNoteCountQuery || /(แผนผัง|ผังความคิด|สมองที่สอง|second\s*brain|mindmap|ภาพรวม|ความเชื่อมโยง|คลังโน้ต|คลังบันทึก|พลังบวก|สิ่งดีๆ|เรื่องดีๆ|3\s*สิ่งดีๆ|มีอะไรบ้าง|โน้ตทั้งหมด|บันทึกทั้งหมด)/i.test(cleanedMessage);
 
     let relevantNotesContext = "";
     let allNotesIndexStr = "";
@@ -236,7 +307,7 @@ export async function POST(req: Request) {
     }
 
     // Only inject all notes index when user explicitly asks for an overview of their Second Brain
-    if (notesSnap && !notesSnap.empty && isOverviewQuery) {
+    if (notesSnap && !notesSnap.empty && needsNotesIndex) {
       const validNotes = notesSnap.docs
         .map(d => ({ id: d.id, title: (d.data().title || "").trim(), category: d.data().category || "ทั่วไป" }))
         .filter(n => n.title && n.title !== "บันทึกที่ไม่มีชื่อ");
@@ -245,11 +316,11 @@ export async function POST(req: Request) {
       }
     }
 
-    if (!noteContext && !articleContext) {
+    if (!noteContext && !articleContext && !isNoteCountQuery) {
       const queryTokens = buildNoteQueryTokens(cleanedMessage);
       const matchedDocsMap = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
       const indexedSnap = queryTokens.length > 0
-        ? await notesRef.where("searchTokens", "array-contains-any", queryTokens).limit(100).get().catch(() => null)
+        ? await notesRef.where("searchTokens", "array-contains-any", queryTokens).limit(NOTE_MATCH_CANDIDATE_LIMIT).get().catch(() => null)
         : null;
       indexedSnap?.docs.forEach((doc) => matchedDocsMap.set(doc.id, doc));
 
@@ -257,9 +328,10 @@ export async function POST(req: Request) {
       const userDbData = userDocSnap?.exists ? userDocSnap.data() || {} : {};
 
       // Backfill old notes in bounded batches so the per-request read cost stays capped.
-      if (!userDbData.secondBrainSearchBackfillComplete) {
-        const cursorId = userDbData.secondBrainSearchCursorId as string | undefined;
-        let scanQuery: FirebaseFirestore.Query = notesRef.orderBy(FieldPath.documentId()).limit(100);
+      const isBackfillVersionOutdated = userDbData.secondBrainSearchBackfillVersion !== NOTE_SEARCH_INDEX_VERSION;
+      if (isBackfillVersionOutdated || !userDbData.secondBrainSearchBackfillComplete) {
+        const cursorId = isBackfillVersionOutdated ? undefined : userDbData.secondBrainSearchCursorId as string | undefined;
+        let scanQuery: FirebaseFirestore.Query = notesRef.orderBy(FieldPath.documentId()).limit(NOTE_SEARCH_BACKFILL_BATCH_SIZE);
         if (cursorId) {
           const cursorSnap = await notesRef.doc(cursorId).get().catch(() => null);
           if (cursorSnap?.exists) scanQuery = scanQuery.startAfter(cursorSnap);
@@ -271,10 +343,11 @@ export async function POST(req: Request) {
           let writesNeeded = false;
           scanSnap.docs.forEach((doc) => {
             const data = doc.data();
-            if (!Array.isArray(data.searchTokens) || data.searchTokens.length === 0) {
+            if (data.searchIndexVersion !== NOTE_SEARCH_INDEX_VERSION || !Array.isArray(data.searchTokens) || data.searchTokens.length === 0) {
               writesNeeded = true;
               batch.update(doc.ref, {
                 searchTokens: buildNoteSearchTokens(data.title || "", data.category || "", data.content || ""),
+                searchIndexVersion: NOTE_SEARCH_INDEX_VERSION,
               });
             }
             matchedDocsMap.set(doc.id, doc);
@@ -289,24 +362,23 @@ export async function POST(req: Request) {
           }
 
           if (batchSucceeded) {
-            const reachedEnd = scanSnap.size < 100;
+            const reachedEnd = scanSnap.size < NOTE_SEARCH_BACKFILL_BATCH_SIZE;
             await userRef.set({
               secondBrainSearchCursorId: reachedEnd ? FieldValue.delete() : scanSnap.docs[scanSnap.docs.length - 1].id,
               secondBrainSearchBackfillComplete: reachedEnd,
+              secondBrainSearchBackfillVersion: NOTE_SEARCH_INDEX_VERSION,
             }, { merge: true }).catch(() => {});
           }
-        } else if (cursorId) {
+        } else if (scanSnap?.empty) {
           await userRef.set({
             secondBrainSearchCursorId: FieldValue.delete(),
             secondBrainSearchBackfillComplete: true,
+            secondBrainSearchBackfillVersion: NOTE_SEARCH_INDEX_VERSION,
           }, { merge: true }).catch(() => {});
-        } else {
-          await userRef.set({ secondBrainSearchBackfillComplete: true }, { merge: true }).catch(() => {});
         }
       }
 
-      if (isOverviewQuery && notesSnap && !notesSnap.empty) {
-        const isGratitudeQuery = /(พลังบวก|สิ่งดีๆ|เรื่องดีๆ|3\s*สิ่งดีๆ)/i.test(cleanedMessage);
+      if (needsNotesOverview && notesSnap && !notesSnap.empty) {
         notesSnap.docs.forEach((doc) => {
           const data = doc.data();
           if (!isGratitudeQuery || data.category === "พลังบวก" || (data.title || "").includes("สิ่งดีๆ")) {
@@ -314,7 +386,7 @@ export async function POST(req: Request) {
           }
         });
         if (isGratitudeQuery) {
-          const gratitudeSnap = await notesRef.where("category", "==", "พลังบวก").limit(100).get().catch(() => null);
+          const gratitudeSnap = await notesRef.where("category", "==", "พลังบวก").limit(requestedNoteDate ? NOTE_MATCH_CANDIDATE_LIMIT : 100).get().catch(() => null);
           gratitudeSnap?.docs.forEach((doc) => matchedDocsMap.set(doc.id, doc));
         }
       }
@@ -322,12 +394,17 @@ export async function POST(req: Request) {
       const matchingNotes = Array.from(matchedDocsMap.values())
         .map((doc) => ({ doc, data: doc.data() }))
         .filter(({ data }) => data.title && data.title !== "บันทึกที่ไม่มีชื่อ" && (data.content || "").trim().length >= 5)
-        .map(({ doc, data }) => ({
-          doc,
-          data,
-          score: scoreNoteMatch(data.title || "", data.category || "", data.content || "", cleanedMessage, queryTokens),
-        }))
-        .filter((item) => isOverviewQuery || item.score > 0)
+        .map(({ doc, data }) => {
+          const dateMatch = requestedNoteDate ? noteMatchesRequestedDate(data, requestedNoteDate) : false;
+          return {
+            doc,
+            data,
+            dateMatch,
+            score: scoreNoteMatch(data.title || "", data.category || "", data.content || "", cleanedMessage, queryTokens)
+              + (dateMatch ? 1000 : 0),
+          };
+        })
+        .filter((item) => requestedNoteDate ? item.dateMatch : needsNotesOverview || item.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, 5);
 
@@ -445,11 +522,13 @@ ${noteContext.content}
 !!! กฎเหล็ก (CRITICAL RULES) !!!:
 - ตอบเป็นภาษาไทยหรือภาษาอังกฤษเท่านั้น (Thai and English ONLY)
 - **ห้ามใช้ภาษาจีนเด็ดขาด (STRICTLY NO CHINESE CHARACTERS)**
+- **รักษาขอบเขตความสัมพันธ์ (CLEAR MENTOR BOUNDARIES):** คุณเป็น AI Mentor ไม่ใช่คนรักหรือคู่คุยเชิงโรแมนติก ห้ามจีบผู้ใช้ หยอดคำหวาน แสดงความหึงหวง คิดถึง รักแบบคนรัก หรือสวมบทความสัมพันธ์ลึกซึ้ง/เชิงชู้สาว หากผู้ใช้ชวนจีบหรือชวนคุยเชิงโรแมนติก ให้ตอบสุภาพ สั้นๆ ว่าพี่ฟุ้ยเป็น AI Mentor แล้วชวนกลับมาคุยเรื่องเป้าหมาย การพัฒนาตัวเอง หรือเรื่องที่อยากให้ช่วย ห้ามตำหนิหรือทำให้ผู้ใช้อับอาย หากผู้ใช้ขอคำแนะนำเรื่องความสัมพันธ์ในชีวิตจริง ให้ช่วยอย่างเป็นกลางในฐานะ Mentor ได้
+- **ไม่ลากบทสนทนาเล่นเรื่อยเปื่อย:** คุยเล่นหรือ small talk ได้สั้นๆ อย่างเป็นมิตร แต่ไม่ชวนคุยจีบ ไม่ถามต่อเพื่อยืดบทสนทนา และเมื่อไม่มีประเด็นช่วยเหลือ ให้ปิดบทสนทนาอย่างสุภาพหรือชวนกลับสู่เป้าหมายของผู้ใช้
 - **บริบทเวลาและระดับพลังงาน (TIME-AWARENESS & ENERGY PACING):** รับรู้เวลาปัจจุบัน (${timeInfo.dayStr} เวลา ${timeInfo.timeStr} น. / ช่วง${timeInfo.period}) เพื่อให้คำแนะนำและปรับ Action Plan ให้สอดคล้องกับสภาพความเป็นจริง (ช่วงเช้าชวนโฟกัสเป้าหมายสำคัญ, ช่วงบ่ายช่วยคลี่คลายปัญหาติดขัด, ช่วงเย็นชวนสรุปบทเรียน, ช่วงดึกเน้นความผ่อนคลาย ปลอบประโลม และชวนพักผ่อน ไม่สั่งงานยากหรือสร้างความกดดัน)
 - **ความยาวและการโต้ตอบ (STRICT BREVITY & CHAT PACING):** ตอบให้สั้น กระชับ คม เหมือนพิมพ์แชทคุยกันจริงทางข้อความ (ความยาวรวมไม่เกิน 2-4 ย่อหน้าสั้น หรือประมาณ 50-120 คำ) ห้ามพิมพ์ยาวเป็นเรียงความหรือบทความบรรยายเด็ดขาด
 - **รู้จังหวะปิดบทสนทนา (GRACEFUL EXIT & CLOSING):** หากผู้ใช้ส่งข้อความตอบรับสั้นๆ เช่น "ขอบคุณครับ/ค่ะ", "เข้าใจแล้ว", "โอเคครับ", "จะไปลองทำดู", "ได้เลยครับ" หรือประโยคที่สื่อว่าได้คำตอบแล้ว **ห้ามยิงคำถามถามต่อเด็ดขาด!** ให้ตอบตบบ่าให้กำลังใจสั้นๆ 1-2 ประโยคแล้วจบบทสนทนาอย่างอบอุ่นทันที (เช่น "ลุยเลยครับ เอาใจช่วยนะ ติดตรงไหนค่อยแวะมาคุยกับพี่ใหม่")
 - **ไม่ไล่ต้อนถามทุกรอบ (NO INTERROGATION):** ไม่จำเป็นต้องทิ้งท้ายด้วยคำถามทุกครั้ง! หากผู้ใช้ถาม How-to, ขอเทคนิค หรือถามข้อเท็จจริง ให้ตอบเนื้อหาตรงๆ อย่างกระชับโดยไม่ต้องถามย้อนกลับ จะถามคำถามชวนคิดเฉพาะตอนที่ผู้ใช้กำลังสับสน ระบายความรู้สึก หรือเริ่มเปิดประเด็นเป้าหมายใหม่เท่านั้น เน้นส่งผู้ใช้ให้ออกไปลงมือทำจริงมากกว่าการรั้งไว้คุยต่อในหน้าจอ
-- **ยืดหยุ่นตามบริบท (NO FORCED ACTION PLANS):** ไม่ต้องยัดเยียด Action Plan หรือขั้นตอน 1/ 2/ 3/ ตลอดเวลา! หากผู้ใช้เพียงแค่ชวนคุยทั่วไป ทักทาย ระบายความรู้สึก หรือคุยสารทุกข์สุกดิบ ให้ตอบกลับด้วยบทสนทนาที่เป็นธรรมชาติ อบอุ่น เป็นกันเอง เหมือนรุ่นพี่ชวนคุยเรื่องทั่วไป โดยเน้นการรับฟังและถามไถ่ จะใส่ Action Plan สั้นๆ (ไม่เกิน 1-2 ข้อสั้น) เฉพาะเมื่อผู้ใช้ขอคำแนะนำ หรือต้องการวิธีแก้ปัญหาที่ชัดเจนเท่านั้น!
+- **ยืดหยุ่นตามบริบท (NO FORCED ACTION PLANS):** ไม่ต้องยัดเยียด Action Plan หรือขั้นตอน 1/ 2/ 3/ ตลอดเวลา! หากผู้ใช้เพียงแค่ชวนคุยทั่วไป ทักทาย หรือระบายความรู้สึก ให้ตอบอย่างเป็นธรรมชาติและรับฟัง โดยรักษาขอบเขต AI Mentor และไม่ลากบทสนทนาให้ยืดเยื้อ จะใส่ Action Plan สั้นๆ (ไม่เกิน 1-2 ข้อสั้น) เฉพาะเมื่อผู้ใช้ขอคำแนะนำ หรือต้องการวิธีแก้ปัญหาที่ชัดเจนเท่านั้น!
 - **ห้ามเดาหรือมโนขยายความหมายตัวย่อ/ศัพท์เฉพาะเด็ดขาด (STRICTLY NO HALLUCINATED DEFINITIONS):** หากผู้ใช้ถามถึงตัวย่อ, ชื่อคน, หรือเคสเฉพาะ (เช่น EDC, ชื่อคอร์สเฉพาะ, ชื่อโปรเจกต์ ฯลฯ) ที่ไม่มีข้อมูลใน Second Brain หรือไม่แน่ใจบริบท **ห้ามมโนเดาขยายความหมายเองเด็ดขาด!** ให้ตอบรับอย่างสุภาพแล้วถามยืนยันบริบทตรงๆ จากผู้ใช้ก่อน เช่น "สำหรับเรื่องนี้ ในมุมของคุณฟุ้ยหมายถึง EDC บริบทไหนครับ? เล่าให้พี่ฟังเพิ่มอีกนิด พี่จะได้ช่วยถอดบทเรียนร่วมกันได้ตรงจุดครับ"
 - **ความถูกต้องของบันทึกส่วนตัว (STRICT NOTE INTEGRITY & NO FORCED REFERENCES):** อ้างถึงบันทึกส่วนตัวของผู้ใช้เฉพาะเมื่อเนื้อหาในบันทึกที่ส่งมา (Relevant Notes) มีข้อมูลที่เกี่ยวข้องและตรงกับเรื่องที่คุยอยู่จริง 100% เท่านั้น ห้ามเดาหรือมโนเนื้อหาในบันทึกเด็ดขาด หากผู้ใช้ถามเรื่องหุ้น แล้วมีโน้ตที่มีคำว่า 'เมกา' แต่เนื้อหาข้างในไม่ได้เกี่ยวกับหุ้น ห้ามเอ่ยชื่อโน้ตหรือทึกทักว่าโน้ตนั้นมีเรื่องหุ้นเด็ดขาด ให้ตอบคำถามตรงๆ ตามปกติโดยไม่ต้องพยายามโยงเข้าโน้ต
 - **ห้ามใส่เครื่องหมายอัญประกาศซ้ำ เช่น "" หรือ """ ครอบข้อความใน Blockquote (>):** ให้เขียนข้อความเน้นย้ำลงใน > ได้เลยโดยไม่ต้องใส่เครื่องหมายคำพูดครอบซ้ำ เนื่องจาก UI จะแสดงผลเป็นกล่องโควทให้อัตโนมัติอยู่แล้ว

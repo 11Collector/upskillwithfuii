@@ -4,6 +4,8 @@ const STOP_WORDS = new Set([
   "ตอน", "จาก", "แต่", "ก็", "ยัง", "จะ", "มาก", "ที่สุด", "อย่าง", "แบบ", "ทำไม", "ยังไง",
 ]);
 
+export const NOTE_SEARCH_INDEX_VERSION = 2;
+
 function splitWords(value: string): string[] {
   const normalized = value.toLocaleLowerCase("th-TH").normalize("NFKC");
 
@@ -22,6 +24,7 @@ function usefulWords(value: string): string[] {
 }
 
 export function buildNoteSearchTokens(title: string, category: string, content: string): string[] {
+  const maxTokens = 500;
   const tokens = new Set<string>();
 
   for (const word of usefulWords(`${title} ${category}`)) {
@@ -29,10 +32,10 @@ export function buildNoteSearchTokens(title: string, category: string, content: 
   }
   for (const word of usefulWords(content)) {
     tokens.add(word);
-    if (tokens.size >= 250) break;
+    if (tokens.size >= maxTokens) break;
   }
 
-  return Array.from(tokens).slice(0, 250);
+  return Array.from(tokens).slice(0, maxTokens);
 }
 
 export function buildNoteQueryTokens(query: string): string[] {

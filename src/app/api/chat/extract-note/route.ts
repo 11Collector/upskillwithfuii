@@ -4,7 +4,7 @@ import { verifyAuthToken, isAuthError } from '@/lib/auth-middleware';
 import { checkRateLimit } from '@/lib/rate-limit';
 import { logAiCall } from '@/lib/ai-logger';
 import { hasEbookProBonus } from '@/lib/pro-access';
-import { buildNoteSearchTokens } from '@/lib/note-search';
+import { buildNoteSearchTokens, NOTE_SEARCH_INDEX_VERSION } from '@/lib/note-search';
 
 function isProUser(userData: any) {
   const subscriptionStatus = userData.subscriptionStatus || userData.subscription_status || "";
@@ -122,6 +122,7 @@ ${userMessage}
       category,
       content: content,
       searchTokens: buildNoteSearchTokens(title, category, content),
+      searchIndexVersion: NOTE_SEARCH_INDEX_VERSION,
       createdAt: createdAtStr,
       updatedAt: createdAtStr
     });
