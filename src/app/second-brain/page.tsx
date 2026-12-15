@@ -3,8 +3,8 @@
 import { useState, useEffect, useRef } from "react";
 import { motion, Variants, AnimatePresence } from "framer-motion";
 import {
-  BookOpen, Clock, ArrowRight, BookMarked, Target,
-  Crown, Sparkles, LayoutGrid, Wallet, Briefcase, ChevronRight, CheckCircle2,
+  BookOpen, Clock, ArrowRight, BookMarked, Target, Folder, FolderPlus,
+  Crown, Sparkles, LayoutGrid, Wallet, Briefcase, ChevronRight, ChevronDown, CheckCircle2,
   Search, Plus, Trash2, Loader2, Copy, Check, FileText, RefreshCw, Brain, NotebookPen, Lock, Settings, X, HelpCircle, Moon
 } from "lucide-react";
 import Link from "next/link";
@@ -16,7 +16,7 @@ import { buildNoteSearchTokens, NOTE_SEARCH_INDEX_VERSION } from "@/lib/note-sea
 // ✅ 1. นำเข้าข้อมูล
 import { mockArticles } from "@/constants/article";
 import { db, auth, storage, googleProvider } from "@/lib/firebase";
-import { doc, getDoc, onSnapshot, collection, addDoc, updateDoc, deleteDoc, query, orderBy, setDoc, serverTimestamp, increment } from "firebase/firestore";
+import { doc, getDoc, onSnapshot, collection, addDoc, updateDoc, deleteDoc, query, orderBy, setDoc, serverTimestamp, increment, arrayUnion } from "firebase/firestore";
 import { onAuthStateChanged, signInWithPopup } from "firebase/auth";
 import { ref as storageRef, uploadBytes, getDownloadURL } from "firebase/storage";
 
@@ -1072,6 +1072,13 @@ function SecondBrainContent() {
   const [noteTitle, setNoteTitle] = useState("");
   const [noteContent, setNoteContent] = useState("");
   const [noteCategory, setNoteCategory] = useState("พัฒนาตัวเอง");
+  const [noteFolderName, setNoteFolderName] = useState("");
+  const [secondBrainFolders, setSecondBrainFolders] = useState<string[]>([]);
+  const [activeNoteFolder, setActiveNoteFolder] = useState("ทั้งหมด");
+  const [folderFilterQuery, setFolderFilterQuery] = useState("");
+  const [searchAllFolders, setSearchAllFolders] = useState(false);
+  const [isCreatingFolder, setIsCreatingFolder] = useState(false);
+  const [folderNameDraft, setFolderNameDraft] = useState("");
   const [searchNoteQuery, setSearchNoteQuery] = useState("");
   const [filterNoteCategory, setFilterNoteCategory] = useState("ทั้งหมด");
   const [isSaving, setIsSaving] = useState(false);
@@ -1677,7 +1684,7 @@ function SecondBrainContent() {
     }
   }, [isMounted, selectedNote?.id, searchParams]);
 
-  const lastLoadedNoteRef = useRef<{ id: string; title: string; content: string; category: string } | null>(null);
+  const lastLoadedNoteRef = useRef<{ id: string; title: string; content: string; category: string; folderName: string } | null>(null);
   const initialLoadedContentLengthRef = useRef<number>(0);
 
   const getCleanUserContentLength = (text: string): number => {
@@ -1707,22 +1714,26 @@ function SecondBrainContent() {
       const initialTitle = selectedNote.title || "";
       const initialContent = selectedNote.content || "";
       const initialCategory = selectedNote.category || "พัฒนาตัวเอง";
+      const initialFolderName = selectedNote.folderName || "";
 
       setNoteTitle(initialTitle);
       setNoteContent(initialContent);
       setNoteCategory(initialCategory);
+      setNoteFolderName(initialFolderName);
 
       lastLoadedNoteRef.current = {
         id: selectedNote.id,
         title: initialTitle,
         content: initialContent,
-        category: initialCategory
+        category: initialCategory,
+        folderName: initialFolderName
       };
       initialLoadedContentLengthRef.current = initialContent.length;
     } else {
       setNoteTitle("");
       setNoteContent("");
       setNoteCategory("พัฒนาตัวเอง");
+      setNoteFolderName("");
       lastLoadedNoteRef.current = null;
       initialLoadedContentLengthRef.current = 0;
     }
@@ -1738,7 +1749,8 @@ function SecondBrainContent() {
     const isChanged =
       noteTitle !== lastLoaded.title ||
       noteContent !== lastLoaded.content ||
-      noteCategory !== lastLoaded.category;
+      noteCategory !== lastLoaded.category ||
+      noteFolderName !== lastLoaded.folderName;
 
     if (!isChanged) return;
 
@@ -1750,6 +1762,7 @@ function SecondBrainContent() {
           title: noteTitle.trim() || "บันทึกที่ไม่มีชื่อ",
           content: noteContent,
           category: noteCategory,
+          folderName: noteFolderName,
           searchTokens: buildNoteSearchTokens(noteTitle.trim() || "บันทึกที่ไม่มีชื่อ", noteCategory, noteContent),
           searchIndexVersion: NOTE_SEARCH_INDEX_VERSION,
           updatedAt: new Date().toISOString()
@@ -1760,7 +1773,8 @@ function SecondBrainContent() {
           id: selectedNote.id,
           title: noteTitle,
           content: noteContent,
-          category: noteCategory
+          category: noteCategory,
+          folderName: noteFolderName
         };
 
         // Award +10 XP bonus for first note of the day (minimum 100 characters of meaningful content, non-default title)
@@ -1799,7 +1813,7 @@ function SecondBrainContent() {
     }, 1200);
 
     return () => clearTimeout(delayDebounce);
-  }, [noteTitle, noteContent, noteCategory, user, selectedNote?.id]);
+  }, [noteTitle, noteContent, noteCategory, noteFolderName, user, selectedNote?.id]);
 
   const deleteCurrentNoteIfEmpty = async () => {
     if (!user || !selectedNote) return;
@@ -1823,6 +1837,34 @@ function SecondBrainContent() {
     setMobileNotesView("editor");
   };
 
+  const handleCreateFolder = async () => {
+    if (!user) {
+      setShowAuthModal(true);
+      return;
+    }
+    const name = folderNameDraft.trim().slice(0, 32);
+    if (!name) return;
+    if (["ทั้งหมด", "ยังไม่จัด"].some((reservedName) => reservedName.toLocaleLowerCase() === name.toLocaleLowerCase())) return;
+    const existingFolder = secondBrainFolders.find((folder) => folder.toLocaleLowerCase() === name.toLocaleLowerCase());
+    if (existingFolder) {
+      setActiveNoteFolder(existingFolder);
+      setFolderFilterQuery("");
+      setFolderNameDraft("");
+      setIsCreatingFolder(false);
+      return;
+    }
+
+    try {
+      await updateDoc(doc(db, "users", user.uid), { secondBrainFolders: arrayUnion(name) });
+      setActiveNoteFolder(name);
+      setFolderFilterQuery("");
+      setFolderNameDraft("");
+      setIsCreatingFolder(false);
+    } catch (error) {
+      console.error("Error creating second brain folder:", error);
+    }
+  };
+
   const handleCreateNote = async () => {
     if (!user) {
       setShowAuthModal(true);
@@ -1832,10 +1874,12 @@ function SecondBrainContent() {
     try {
       const notesRef = collection(db, "users", user.uid, "second_brain");
       const createdAtStr = new Date().toISOString();
+      const folderName = activeNoteFolder !== "ทั้งหมด" && activeNoteFolder !== "ยังไม่จัด" ? activeNoteFolder : "";
       const newDoc = await addDoc(notesRef, {
         title: "บันทึกที่ไม่มีชื่อ",
         content: "",
         category: "พัฒนาตัวเอง",
+        folderName,
         createdAt: createdAtStr,
         updatedAt: createdAtStr
       });
@@ -1844,6 +1888,7 @@ function SecondBrainContent() {
         title: "บันทึกที่ไม่มีชื่อ",
         content: "",
         category: "พัฒนาตัวเอง",
+        folderName,
         createdAt: createdAtStr,
         updatedAt: createdAtStr
       });
@@ -2064,6 +2109,9 @@ ${noteContent}`;
           try {
             if (snap.exists()) {
               const userData = snap.data();
+              setSecondBrainFolders(Array.isArray(userData.secondBrainFolders)
+                ? userData.secondBrainFolders.filter((folder: unknown): folder is string => typeof folder === "string")
+                : []);
               if (userData.readArticles) {
                 setReadArticles(userData.readArticles);
               }
@@ -2096,6 +2144,8 @@ ${noteContent}`;
         });
       } else {
         setUser(null);
+        setSecondBrainFolders([]);
+        setActiveNoteFolder("ทั้งหมด");
         setReadArticles([]);
         setIsProMember(false);
         setHasEbookAccess(false);
@@ -2446,6 +2496,73 @@ ${noteContent}`;
                 </div>
               </div>
 
+              {/* Personal folders are separate from note categories. */}
+              <div className="mb-3">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                    <Folder size={12} /> โฟลเดอร์
+                  </span>
+                  <button
+                    onClick={() => setIsCreatingFolder((current) => !current)}
+                    className="text-[10px] font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1"
+                  >
+                    <FolderPlus size={13} /> สร้างโฟลเดอร์
+                  </button>
+                </div>
+                {isCreatingFolder && (
+                  <form
+                    onSubmit={(event) => { event.preventDefault(); handleCreateFolder(); }}
+                    className="flex gap-2 mb-2"
+                  >
+                    <input
+                      autoFocus
+                      value={folderNameDraft}
+                      onChange={(event) => setFolderNameDraft(event.target.value)}
+                      maxLength={32}
+                      placeholder="ชื่อโฟลเดอร์"
+                      className="min-w-0 flex-1 px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs text-slate-700 focus:outline-none focus:border-indigo-400"
+                    />
+                    <button type="submit" className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold">เพิ่ม</button>
+                  </form>
+                )}
+                {secondBrainFolders.length > 12 && (
+                  <div className="relative mb-2">
+                    <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      value={folderFilterQuery}
+                      onChange={(event) => setFolderFilterQuery(event.target.value)}
+                      placeholder="ค้นหาโฟลเดอร์"
+                      className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-lg text-[10px] text-slate-700 focus:outline-none focus:border-indigo-300"
+                    />
+                  </div>
+                )}
+                <div className={secondBrainFolders.length > 12
+                  ? "flex flex-col gap-1 max-h-36 overflow-y-auto pr-1"
+                  : "flex gap-1.5 overflow-x-auto pb-1.5 no-scrollbar"}>
+                  {["ทั้งหมด", "ยังไม่จัด", ...secondBrainFolders.filter((folder) => folder.toLocaleLowerCase().includes(folderFilterQuery.trim().toLocaleLowerCase()))].map((folderName) => {
+                    const isActive = activeNoteFolder === folderName;
+                    const count = folderName === "ทั้งหมด"
+                      ? notes.length
+                      : folderName === "ยังไม่จัด"
+                        ? notes.filter((note) => !note.folderName).length
+                        : notes.filter((note) => note.folderName === folderName).length;
+                    return (
+                      <button
+                        key={folderName}
+                        onClick={() => setActiveNoteFolder(folderName)}
+                        className={`${secondBrainFolders.length > 12 ? "w-full justify-between rounded-lg" : "shrink-0 rounded-full"} px-3 py-1.5 text-[10px] font-bold border transition-colors flex items-center gap-1.5 ${
+                          isActive ? "bg-indigo-600 border-indigo-600 text-white" : "bg-white border-slate-200 text-slate-500 hover:border-indigo-200 hover:text-indigo-700"
+                        }`}
+                      >
+                        {folderName !== "ทั้งหมด" && <Folder size={11} />}
+                        <span>{folderName}</span>
+                        <span className={isActive ? "text-indigo-100" : "text-slate-400"}>{count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Note Search Input */}
               <div className="relative mb-4">
                 <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -2457,6 +2574,17 @@ ${noteContent}`;
                   className="w-full pl-9 pr-4 py-2 bg-slate-50 border border-slate-200/60 rounded-lg text-xs font-medium text-slate-700 placeholder-slate-400 focus:bg-white focus:border-indigo-500/30 focus:ring-1 focus:ring-indigo-500/10 focus:outline-none transition-all duration-300"
                 />
               </div>
+              {activeNoteFolder !== "ทั้งหมด" && (
+                <label className="flex items-center gap-2 -mt-2 mb-3 text-[10px] font-semibold text-slate-500 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={searchAllFolders}
+                    onChange={(event) => setSearchAllFolders(event.target.checked)}
+                    className="accent-indigo-600"
+                  />
+                  ค้นหาทุกโฟลเดอร์
+                </label>
+              )}
 
               {/* Filter Category Select (Horizontal scroll of tiny pills) */}
               <div className="flex gap-1.5 overflow-x-auto pb-2.5 mb-4 no-scrollbar border-b border-slate-100 items-center">
@@ -2489,12 +2617,14 @@ ${noteContent}`;
                 {(() => {
                   const filtered = notes
                     .filter((n) => {
-                      const matchesSearch =
-                        (n.title || "").toLowerCase().includes(searchNoteQuery.toLowerCase()) ||
-                        (n.content || "").toLowerCase().includes(searchNoteQuery.toLowerCase());
+                      const normalizedSearch = searchNoteQuery.trim().toLocaleLowerCase("th-TH");
+                      const matchesSearch = !normalizedSearch || [n.title, n.content, n.category, n.folderName]
+                        .some((value) => typeof value === "string" && value.toLocaleLowerCase("th-TH").includes(normalizedSearch));
                       const matchesCategory =
                         filterNoteCategory === "ทั้งหมด" || n.category === filterNoteCategory;
-                      return matchesSearch && matchesCategory;
+                      const matchesFolder = searchAllFolders || activeNoteFolder === "ทั้งหมด"
+                        || (activeNoteFolder === "ยังไม่จัด" ? !n.folderName : n.folderName === activeNoteFolder);
+                      return matchesSearch && matchesCategory && matchesFolder;
                     })
                     .reduce((acc: any[], current: any) => {
                       const isDuplicate = acc.some((item) => item.id === current.id || (item.title && item.title === current.title && item.category === "พลังบวก"));
@@ -2535,6 +2665,7 @@ ${noteContent}`;
                             }`}>
                               {n.category || "พัฒนาตัวเอง"}
                             </span>
+                            {n.folderName && <span className="inline-flex items-center gap-1 ml-1.5 text-[8px] sm:text-[9px] font-bold text-indigo-500"><Folder size={9} />{n.folderName}</span>}
                             <h4 className="text-xs sm:text-sm font-bold leading-snug line-clamp-2 mb-1">
                               {n.title || "บันทึกที่ไม่มีชื่อ"}
                             </h4>
@@ -2642,16 +2773,34 @@ ${noteContent}`;
                         {/* Note Category dropdown select */}
                         <div className="flex items-center gap-1.5">
                           <span className="text-[9px] font-black uppercase tracking-wider text-slate-400">หมวดหมู่โน้ต:</span>
-                          <select
-                            value={noteCategory}
-                            onChange={(e) => setNoteCategory(e.target.value)}
-                            className="bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-black rounded-lg px-2.5 py-1 border border-transparent focus:bg-white focus:border-slate-200 focus:outline-none transition-colors duration-200 cursor-pointer"
-                          >
-                            <option value="พัฒนาตัวเอง">พัฒนาตัวเอง</option>
-                            <option value="หนังสือ">หนังสือ</option>
-                            <option value="การเงิน & ลงทุน">การเงิน & ลงทุน</option>
-                            <option value="ธุรกิจ">ธุรกิจ</option>
-                          </select>
+                          <div className="relative">
+                            <select
+                              value={noteCategory}
+                              onChange={(e) => setNoteCategory(e.target.value)}
+                              className="appearance-none bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-black rounded-lg pl-2.5 pr-8 py-1 border border-transparent focus:bg-white focus:border-slate-200 focus:outline-none transition-colors duration-200 cursor-pointer"
+                            >
+                              <option value="พัฒนาตัวเอง">พัฒนาตัวเอง</option>
+                              <option value="หนังสือ">หนังสือ</option>
+                              <option value="การเงิน & ลงทุน">การเงิน & ลงทุน</option>
+                              <option value="ธุรกิจ">ธุรกิจ</option>
+                            </select>
+                            <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-slate-500" />
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[9px] font-black uppercase tracking-wider text-slate-400">โฟลเดอร์:</span>
+                          <div className="relative">
+                            <select
+                              value={noteFolderName}
+                              onChange={(e) => setNoteFolderName(e.target.value)}
+                              className="w-36 max-w-full appearance-none bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[10px] font-black rounded-lg pl-2.5 pr-8 py-1 border border-indigo-100 focus:bg-white focus:border-indigo-300 focus:outline-none transition-colors cursor-pointer"
+                            >
+                              <option value="">ยังไม่จัด</option>
+                              {secondBrainFolders.map((folder) => <option key={folder} value={folder}>{folder}</option>)}
+                            </select>
+                            <ChevronDown size={13} className="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none text-indigo-500" />
+                          </div>
                         </div>
 
 
