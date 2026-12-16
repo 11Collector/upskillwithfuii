@@ -63,6 +63,49 @@ const cardVariants: Variants = {
   show: { opacity: 1, y: 0, scale: 1, transition: { type: "spring", stiffness: 260, damping: 20 } }
 };
 
+const ARTICLE_MONTHS: Record<string, number> = {
+  jan: 1, january: 1, มค: 1, มกราคม: 1,
+  feb: 2, february: 2, กพ: 2, กุมภาพันธ์: 2,
+  mar: 3, march: 3, มีค: 3, มีนาคม: 3,
+  apr: 4, april: 4, เมย: 4, เมษายน: 4,
+  may: 5, พค: 5, พฤษภาคม: 5,
+  jun: 6, june: 6, มิย: 6, มิถุนายน: 6,
+  jul: 7, july: 7, กค: 7, กรกฎาคม: 7,
+  aug: 8, august: 8, สค: 8, สิงหาคม: 8,
+  sep: 9, september: 9, กย: 9, กันยายน: 9,
+  oct: 10, october: 10, ตค: 10, ตุลาคม: 10,
+  nov: 11, november: 11, พย: 11, พฤศจิกายน: 11,
+  dec: 12, december: 12, ธค: 12, ธันวาคม: 12,
+};
+
+function getArticleDateTimestamp(value: unknown): number {
+  if (value && typeof value === "object" && "toDate" in value && typeof value.toDate === "function") {
+    return value.toDate().getTime();
+  }
+  if (value instanceof Date) return value.getTime();
+  if (typeof value !== "string") return 0;
+
+  const normalized = value.trim();
+  const isoMatch = normalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) return Date.UTC(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+
+  const thaiDateMatch = normalized.match(/(\d{1,2})\s+([\p{L}.]+)\s+(\d{4})/u);
+  if (thaiDateMatch) {
+    const monthName = thaiDateMatch[2].replace(/\./g, "").toLocaleLowerCase("th-TH");
+    const month = ARTICLE_MONTHS[monthName];
+    let year = Number(thaiDateMatch[3]);
+    if (year >= 2400) year -= 543;
+    if (month) return Date.UTC(year, month - 1, Number(thaiDateMatch[1]));
+  }
+
+  const parsed = Date.parse(normalized);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function sortArticlesNewestFirst<T extends { date?: unknown }>(items: T[]): T[] {
+  return [...items].sort((a, b) => getArticleDateTimestamp(b.date) - getArticleDateTimestamp(a.date));
+}
+
 interface GraphNode {
   id: string;
   title: string;
@@ -1713,9 +1756,9 @@ ${noteContent}`;
     if (!isMounted) return;
     const fetchArticles = async () => {
       try {
-        const { collection, getDocs, query, orderBy } = await import("firebase/firestore");
+        const { collection, getDocs, query } = await import("firebase/firestore");
         const articlesRef = collection(db, "articles");
-        const q = query(articlesRef, orderBy("id", "desc"));
+        const q = query(articlesRef);
         const querySnapshot = await getDocs(q);
 
         const fetchedArticles = querySnapshot.docs.map(doc => ({
@@ -1728,13 +1771,13 @@ ${noteContent}`;
           const localOnlyArticles = mockArticles
             .filter(article => !fetchedSlugs.has(article.slug))
             .sort((a, b) => b.id - a.id);
-          setArticles([...localOnlyArticles, ...fetchedArticles]);
+          setArticles(sortArticlesNewestFirst([...localOnlyArticles, ...fetchedArticles]));
         } else {
-          setArticles(mockArticles);
+          setArticles(sortArticlesNewestFirst(mockArticles));
         }
       } catch (error) {
         console.error("Error fetching articles:", error);
-        setArticles(mockArticles);
+        setArticles(sortArticlesNewestFirst(mockArticles));
       } finally {
         setLoading(false);
       }
