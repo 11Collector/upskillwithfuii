@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Sparkles, ChevronRight, Award, CheckCircle2, RotateCcw, X, BookOpen, Target, ShieldCheck, Wallet, Users, Brain, Briefcase, HeartPulse, Sun, HeartHandshake, Compass, Clock, ArrowRight } from "lucide-react";
+import { Sparkles, ChevronRight, Award, CheckCircle2, RotateCcw, Shuffle, X, BookOpen, Target, ShieldCheck, Wallet, Users, Brain, Briefcase, HeartPulse, Sun, HeartHandshake, Compass, Clock, ArrowRight } from "lucide-react";
 import { SKILL_TRACKS, SkillTrack } from "@/data/skillTracks";
 
 // Helper function to get clean Lucide vector icon per track
@@ -249,11 +249,13 @@ export default function SkillTrackBanner({
     <button
       type="button"
       onClick={() => setShowResetConfirm(true)}
-      className="w-28 sm:w-auto h-11 sm:h-auto flex-none justify-center px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-bold text-[10px] sm:text-[11px] transition-all flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 border border-white/10"
+      className="w-[4.5rem] sm:w-auto h-11 sm:h-auto flex-none justify-center px-2 sm:px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-bold text-[10px] sm:text-[11px] transition-all flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 border border-white/10 whitespace-nowrap"
+      aria-label="ไม่เลือกวิชา"
+      title="ไม่เลือกวิชา"
     >
-      <X size={12} />
+      <X size={16} className="sm:size-3" />
       <span className="hidden sm:inline">ไม่เลือกวิชา</span>
-      <span className="sm:hidden">ไม่เลือก</span>
+      <span className="sm:hidden">ยกเลิก</span>
     </button>
   ) : null;
 
@@ -335,8 +337,8 @@ export default function SkillTrackBanner({
           <div className={`absolute top-0 right-0 w-64 h-64 ${isFailedSprint ? 'bg-rose-500/10' : 'bg-orange-500/10'} blur-3xl rounded-full pointer-events-none -mr-16 -mt-16`} />
 
           {/* Header Row: Icon + Track Name + Status/Action */}
-          <div className="relative z-10 mb-3.5 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="sm:hidden min-w-0">
+          <div className="relative z-10 mb-3.5 flex flex-row items-center justify-between gap-2 sm:items-center sm:justify-between">
+            <div className="sm:hidden min-w-0 flex-1">
               <div className="flex items-center gap-1.5 mb-0.5">
                 <span className={`text-[10px] font-black ${isFailedSprint ? 'text-rose-400' : 'text-amber-400'} tracking-wider`}>
                   Day {currentDay}/7
@@ -377,16 +379,18 @@ export default function SkillTrackBanner({
             </div>
 
             {/* Right Action Buttons */}
-            <div className="flex w-full sm:w-auto sm:shrink-0 flex-row items-center justify-start gap-2 sm:gap-1.5 sm:items-center">
+            <div className="flex w-auto flex-none flex-row items-center justify-end gap-1.5 sm:shrink-0 sm:gap-1.5">
               <button
+                type="button"
                 onClick={() => {
                   setSelectedTrackForChoice(null);
                   setIsModalOpen(true);
                 }}
-                className="sm:hidden w-28 h-11 flex-none justify-center px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-black text-[11px] transition-all flex items-center gap-1 cursor-pointer active:scale-95 shadow-md shadow-orange-500/20"
+                aria-label="สลับวิชา"
+                title="สลับวิชา"
+                className="sm:hidden h-11 w-11 flex-none justify-center rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 transition-all flex items-center cursor-pointer active:scale-95 shadow-md shadow-orange-500/20"
               >
-                <Sparkles size={12} />
-                <span>สลับ</span>
+                <Shuffle size={16} />
               </button>
               {isFailedSprint ? (
                 <div className="hidden sm:flex px-2.5 py-1 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-300 text-[10px] font-black tracking-wider items-center gap-1 shrink-0">

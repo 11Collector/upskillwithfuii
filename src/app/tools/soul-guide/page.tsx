@@ -359,26 +359,26 @@ export default function SoulGuidePage() {
     if (data.lastMood) {
       buttons.push({
         label: "คุยเรื่องความรู้สึกตอนนี้",
-        prompt: "อยากชวนคุยเรื่องความรู้สึกและอารมณ์จากคำคมในวันนี้หน่อยครับ"
+        prompt: "อยากคุยเรื่องความรู้สึกวันนี้ครับ"
       });
     }
     if (data.lastWheel?.goal || data.wheelGoal) {
       buttons.push({
         label: "สรุปเป้าหมาย",
-        prompt: "ช่วยสรุปภาพรวมเป้าหมายชีวิตและทิศทางการพัฒนาตัวเอง จากข้อมูลแบบประเมินและประวัติทั้งหมดที่ผมเคยทำไว้ (Wheel of Life, DISC, Money Avatar, Ghost in You, คลังสมอง) ให้หน่อยครับ"
+        prompt: "ช่วยสรุปเป้าหมายของผมหน่อยครับ"
       });
     }
     const discType = data.lastDisc?.finalResult || data.lastDisc?.result || "";
     if (discType.includes("D")) {
       buttons.push({
         label: "สรุปสั้นๆ ตรงประเด็น",
-        prompt: "ช่วยสรุปประเด็นสำคัญและ Action Plan สั้นๆ ตรงไปตรงมาให้ทีครับ"
+        prompt: "ช่วยสรุปสิ่งสำคัญให้สั้นและตรงประเด็นครับ"
       });
     }
     if (buttons.length < 3) {
       buttons.push({
         label: "วางแผนพัฒนาตัวเองให้ที",
-        prompt: "ช่วยวิเคราะห์จุดที่ควรโฟกัสและวางแผนพัฒนาตัวเองจากข้อมูลประเมินทั้งหมดให้หน่อยครับ"
+        prompt: "ช่วยแนะนำเรื่องที่ผมควรโฟกัสต่อไปหน่อยครับ"
       });
     }
     setDynamicButtons(buttons.slice(0, 3));
