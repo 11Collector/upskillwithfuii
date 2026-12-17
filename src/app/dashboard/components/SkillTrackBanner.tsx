@@ -249,7 +249,7 @@ export default function SkillTrackBanner({
     <button
       type="button"
       onClick={() => setShowResetConfirm(true)}
-      className="flex-1 sm:flex-none justify-center px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-bold text-[11px] transition-all flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 border border-white/10"
+      className="w-28 sm:w-auto h-11 sm:h-auto flex-none justify-center px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 font-bold text-[10px] sm:text-[11px] transition-all flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 border border-white/10"
     >
       <X size={12} />
       <span className="hidden sm:inline">ไม่เลือกวิชา</span>
@@ -302,7 +302,7 @@ export default function SkillTrackBanner({
                     setSelectedTrackForChoice(null);
                     setIsModalOpen(true);
                   }}
-                  className="flex-1 sm:flex-none justify-center px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 font-bold text-[11px] transition-all flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 border border-white/10"
+                  className="w-28 sm:w-auto h-11 sm:h-auto flex-none justify-center px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-300 font-bold text-[11px] transition-all flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 border border-white/10"
                 >
                   <Sparkles size={12} className="text-amber-400" />
                   <span className="hidden sm:inline">เปลี่ยนวิชา</span>
@@ -377,17 +377,26 @@ export default function SkillTrackBanner({
             </div>
 
             {/* Right Action Buttons */}
-            <div className="flex w-full sm:w-auto sm:shrink-0 flex-row items-center gap-2 sm:gap-1.5 sm:flex-row sm:items-center">
+            <div className="flex w-full sm:w-auto sm:shrink-0 flex-row items-center justify-start gap-2 sm:gap-1.5 sm:items-center">
+              <button
+                onClick={() => {
+                  setSelectedTrackForChoice(null);
+                  setIsModalOpen(true);
+                }}
+                className="sm:hidden w-28 h-11 flex-none justify-center px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-black text-[11px] transition-all flex items-center gap-1 cursor-pointer active:scale-95 shadow-md shadow-orange-500/20"
+              >
+                <Sparkles size={12} />
+                <span>สลับ</span>
+              </button>
               {isFailedSprint ? (
-                <div className="px-2.5 py-1 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-300 text-[10px] font-black tracking-wider flex items-center gap-1 shrink-0">
+                <div className="hidden sm:flex px-2.5 py-1 rounded-xl bg-rose-500/20 border border-rose-400/40 text-rose-300 text-[10px] font-black tracking-wider items-center gap-1 shrink-0">
                   <RotateCcw size={12} className="text-rose-400" />
                   <span>ไม่ผ่านรอบนี้</span>
                 </div>
               ) : effectiveCompletedDays.length < 5 && !isBadgeUnlocked ? (
-                <div className="px-2.5 py-1 rounded-xl bg-orange-500/15 border border-orange-400/30 text-orange-300 text-[10px] font-black tracking-wider flex items-center gap-1 shrink-0">
+                <div className="hidden sm:flex px-2.5 py-1 rounded-xl bg-orange-500/15 border border-orange-400/30 text-orange-300 text-[10px] font-black tracking-wider items-center gap-1 shrink-0">
                   <ShieldCheck size={12} className="text-orange-400" />
-                  <span className="hidden sm:inline">โฟกัส 7 วัน</span>
-                  <span className="sm:hidden">7 วัน</span>
+                  <span>โฟกัส 7 วัน</span>
                 </div>
               ) : (
                 <button
@@ -395,11 +404,10 @@ export default function SkillTrackBanner({
                     setSelectedTrackForChoice(null);
                     setIsModalOpen(true);
                   }}
-                  className="flex-1 sm:flex-none justify-center px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 font-black text-[11px] transition-all flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 shadow-md shadow-orange-500/20"
+                  className="hidden sm:flex sm:flex-none justify-center px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 hover:from-amber-300 hover:to-orange-300 text-slate-950 font-black text-[11px] transition-all items-center gap-1 shrink-0 cursor-pointer active:scale-95 shadow-md shadow-orange-500/20"
                 >
                   <Sparkles size={12} />
-                  <span className="hidden sm:inline">{nextTrackId && nextTrackId !== activeTrackId ? "เปลี่ยนวิชาที่ต่อคิว" : "สลับวิชา"}</span>
-                  <span className="sm:hidden">สลับ</span>
+                  <span>{nextTrackId && nextTrackId !== activeTrackId ? "เปลี่ยนวิชาที่ต่อคิว" : "สลับวิชา"}</span>
                 </button>
               )}
               {resetTrackButton}
