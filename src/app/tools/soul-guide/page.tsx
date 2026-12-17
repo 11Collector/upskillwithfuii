@@ -76,6 +76,7 @@ export default function SoulGuidePage() {
   const [isProMember, setIsProMember] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [questSaved, setQuestSaved] = useState(false);
+  const [questSaveFailed, setQuestSaveFailed] = useState(false);
   const [isQuestAnalyzing, setIsQuestAnalyzing] = useState(false);
   const [copiedMessageIdx, setCopiedMessageIdx] = useState<number | null>(null);
   const [savingMessageIdx, setSavingMessageIdx] = useState<number | null>(null);
@@ -481,6 +482,11 @@ export default function SoulGuidePage() {
     const messageText = text || input;
     if (!messageText.trim() || isLoading) return;
 
+    if (isQuestMode) {
+      setQuestSaved(false);
+      setQuestSaveFailed(false);
+    }
+
     const userMessage: Message = { role: "user", content: messageText.trim() };
     hasLocalChatActivityRef.current = true;
     
@@ -516,7 +522,7 @@ export default function SoulGuidePage() {
       const idToken = await currentUser.getIdToken();
 
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 25000);
+      const timeout = setTimeout(() => controller.abort(new DOMException("Chat request timed out", "TimeoutError")), 30000);
 
       const hasNoteContext = !!noteTitle;
 
@@ -615,14 +621,8 @@ export default function SoulGuidePage() {
       if (questPrefsMatch && isQuestMode) {
         try {
           const prefs = JSON.parse(questPrefsMatch[1]);
-          const userRef = doc(db, "users", currentUser.uid);
-          const todayCA = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
-          await updateDoc(userRef, {
-            questPreferences: { ...prefs, savedAt: todayCA },
-            questPrefsBlockDate: "",
-            lastQuestAnalysisDate: '',      // reset เพื่อให้พรุ่งนี้ analysis วิ่งได้
-          });
-          setQuestSaved(true);
+          setQuestSaved(false);
+          setQuestSaveFailed(false);
           setIsQuestAnalyzing(true);
 
           // 🎯 Trigger AI quest analysis immediately so it is pre-generated when user goes back to Dashboard
@@ -633,27 +633,103 @@ export default function SoulGuidePage() {
               'Authorization': `Bearer ${idToken}`,
               'Content-Type': 'application/json'
             },
-            body: JSON.stringify({ level: currentLevel })
+            body: JSON.stringify({ level: currentLevel, questPreferences: prefs })
           }).then(async (res) => {
-            if (res.ok) {
-              const result = await res.json();
-              if (result.questTitle || result.discTitle || result.moneyTitle) {
-                await updateDoc(userRef, {
-                  lastQuestAnalysisDate: todayCA,
-                  aiGeneratedQuestTitle: result.questTitle || "",
-                  aiGeneratedDiscTitle: result.discTitle || "",
-                  aiGeneratedMoneyTitle: result.moneyTitle || ""
-                });
-              }
+            if (!res.ok) {
+              setQuestSaveFailed(true);
+              return;
             }
-          }).catch(err => {
-            console.error("Immediate quest analysis failed:", err);
+            const result = await res.json();
+            if (!result.saved || (!result.questTitle && !result.discTitle && !result.moneyTitle)) {
+              setQuestSaveFailed(true);
+              return;
+            }
+            setQuestSaved(true);
+          }).catch(() => {
+            console.warn("Immediate quest analysis request failed.");
+            setQuestSaveFailed(true);
           }).finally(() => {
             setIsQuestAnalyzing(false);
           });
-        } catch {}
+        } catch (error) {
+          console.error("Could not save adjusted quest preferences:", error);
+          setQuestSaveFailed(true);
+          setIsQuestAnalyzing(false);
+        }
       } else if (questPrefsMatch) {
         setQuestSaved(false);
+        setQuestSaveFailed(true);
+      }
+
+      if (isQuestMode && !questPrefsMatch) {
+        const assistantIsAskingWhatToChange = /อยากปรับ(?:อะไร|ตรงไหน|เพิ่ม)|เปลี่ยน(?:เวลา|หนังสือ)|อยากได้ภารกิจด้านอื่น|มีเรื่อง(?:ค้างคา|ที่ค้าง)/u.test(fullReply);
+        const labelledQuestMatch = fullReply.match(
+          /Quest(?:\s+(?:วันนี้|ล่าสุด))?\s*[:：]\s*([\s\S]*?)(?=\s*(?:ลุย|สู้|ถ้าอยาก|คืนนี้|อยากให้พี่|$))/i
+        );
+        const changedQuestMatch = fullReply.match(/(?:ปรับ|เปลี่ยน)เป็น\s*([^\n]+)/i);
+        const explicitQuestTitle = (labelledQuestMatch?.[1] || changedQuestMatch?.[1])
+          ?.replace(/[*_`]/g, "")
+          .replace(/\s+(?:📖|📚|🎯|🧠|🛒|💰|✨|✅)[\s\S]*$/u, "")
+          .replace(/\s+(?:อยากปรับอะไร|อยากปรับตรงไหน|อยากปรับเพิ่ม|—\s*เวลา|–\s*เวลา)[\s\S]*$/u, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        const userMessages = nextMessages.filter((message) => message.role === "user");
+        let latestQuestRequestIndex = 0;
+        userMessages.forEach((message, index) => {
+          if (/quest|ภารกิจ|ปรับ|เปลี่ยน/u.test(message.content)) latestQuestRequestIndex = index;
+        });
+        const currentQuestContext = userMessages
+          .slice(latestQuestRequestIndex)
+          .map((message) => message.content)
+          .join(" ")
+          .toLowerCase();
+
+        if (!assistantIsAskingWhatToChange && explicitQuestTitle && explicitQuestTitle.length >= 5 && explicitQuestTitle.length <= 160) {
+          const currentQuestIntent = `${currentQuestContext} ${explicitQuestTitle.toLowerCase()}`;
+          const explicitlyHabit = /นิสัยประจำวัน|หมวดนิสัย/u.test(currentQuestContext);
+          const explicitlyAction = /ลงมือทำจริง|หมวดลงมือทำ/u.test(currentQuestContext);
+          const explicitlyReflection = /ตกตะกอนความคิด|หมวดตกตะกอน/u.test(currentQuestContext);
+          const isReflectionTask = /ทบทวน|สะท้อน|ตกตะกอน|เขียนบันทึก|จดบันทึก|วางแผน|ประเมิน|สรุป/u.test(currentQuestIntent);
+          const isHabitTask = /นิสัย|ทุกวัน|วันละ|อ่าน|หนังสือ|เล่ม|หน้า|ฝึก|ซ้อม|ออกกำลัง|นอน|สมาธิ/u.test(currentQuestIntent);
+          const questSlot = explicitlyHabit || (!explicitlyAction && !explicitlyReflection && !isReflectionTask && isHabitTask)
+            ? "personality"
+            : explicitlyReflection || (!explicitlyAction && isReflectionTask)
+              ? "challenge"
+              : "finance";
+          const focus = questSlot === "finance" ? "ลงมือทำจริง"
+            : questSlot === "personality" ? "นิสัยประจำวัน"
+              : "ตกตะกอนความคิด";
+
+          setQuestSaved(false);
+          setQuestSaveFailed(false);
+          setIsQuestAnalyzing(true);
+          try {
+            const currentLevel = Math.floor((userData?.totalXP || 0) / 100) + 1;
+            const saveResponse = await fetch('/api/quest-analysis', {
+              method: 'POST',
+              headers: {
+                'Authorization': `Bearer ${idToken}`,
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                level: currentLevel,
+                questSlot,
+                questTitleOverride: explicitQuestTitle,
+                questPreferences: { focus, challenge: explicitQuestTitle, duration: "" }
+              })
+            });
+            const saveResult = await saveResponse.json().catch(() => null);
+            if (!saveResponse.ok || !saveResult?.saved) {
+              setQuestSaveFailed(true);
+            } else {
+              setQuestSaved(true);
+            }
+          } catch {
+            setQuestSaveFailed(true);
+          } finally {
+            setIsQuestAnalyzing(false);
+          }
+        }
       }
 
       if (questPrefsMatch) {
@@ -667,8 +743,9 @@ export default function SoulGuidePage() {
         });
       }
     } catch (error: any) {
-      console.error("Chat Error:", error);
-      const msg = error?.name === "AbortError"
+      const didTimeout = error?.name === "AbortError" || error?.name === "TimeoutError";
+      if (!didTimeout) console.error("Chat Error:", error);
+      const msg = didTimeout
         ? "ใช้เวลานานเกินไปครับ ลองส่งใหม่อีกครั้งนะครับ 🙏"
         : "ขออภัยครับ เชื่อมต่อไม่ได้ตอนนี้ ลองใหม่อีกครั้งนะครับ 🙏";
       setMessages(prev => [...prev, { role: "assistant", content: msg }]);
@@ -693,7 +770,7 @@ export default function SoulGuidePage() {
   };
 
   return (
-    <div className={`fixed inset-0 h-[100dvh] bg-zinc-950 text-white flex flex-col items-center overflow-hidden overscroll-none z-[9999] ${inter.className}`}>
+    <div className={`fixed inset-0 h-[100dvh] w-full min-w-0 bg-zinc-950 text-white flex flex-col items-center overflow-hidden overscroll-none z-[9999] ${inter.className}`}>
 
       {/* 🌈 Background Elements */}
       <div className="absolute inset-0 pointer-events-none overflow-hidden">
@@ -718,14 +795,14 @@ export default function SoulGuidePage() {
 
       {/* Header - ซ่อนเมื่อมี Modal ยืนยันล้างแชท */}
       {!showResetConfirm && (
-        <header className="w-full max-w-4xl px-6 py-4 flex items-center justify-between z-30 shrink-0 bg-zinc-950/95 backdrop-blur-xl border-b border-white/10">
+        <header className="w-full max-w-4xl min-w-0 px-3 sm:px-6 py-4 flex items-center justify-between gap-2 z-30 shrink-0 bg-zinc-950/95 backdrop-blur-xl border-b border-white/10">
           <button
             onClick={() => router.back()}
             className="p-2.5 bg-white/5 hover:bg-white/10 rounded-full border border-white/10 transition-all text-zinc-400 hover:text-white"
           >
             <ArrowLeft size={18} />
           </button>
-          <div className="flex flex-col items-center">
+          <div className="min-w-0 flex flex-col items-center">
             <div className="flex items-center gap-2 mb-0.5">
               <div className={`w-2 h-2 rounded-full animate-pulse ${isTyping ? 'bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.5)]' : 'bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]'}`} />
               <h1 className="text-xs font-black text-zinc-200 tracking-wider">คุยกับพี่ฟุ้ย</h1>
@@ -743,7 +820,7 @@ export default function SoulGuidePage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="shrink-0 flex items-center gap-3">
             <motion.div
               animate={isTyping ? { scale: [1, 1.1, 1], rotate: [0, 5, -5, 0] } : {}}
               transition={{ repeat: Infinity, duration: 2 }}
@@ -758,16 +835,16 @@ export default function SoulGuidePage() {
       {/* Chat Area (Scrollable) */}
       <div 
         ref={mainRef} 
-        className="flex-1 w-full overflow-y-auto overscroll-contain no-scrollbar"
+        className="flex-1 min-h-0 min-w-0 w-full overflow-y-auto overflow-x-hidden overscroll-contain no-scrollbar"
       >
-        <div className="max-w-3xl mx-auto flex flex-col gap-6 p-4 sm:p-6 pt-4 sm:pt-6 pb-8">
+        <div className="w-full max-w-3xl min-w-0 mx-auto flex flex-col gap-6 p-3 sm:p-6 pt-4 sm:pt-6 pb-8">
           {messages.map((msg, idx) => (
             <div
               key={`msg-${idx}-${msg.role}`}
-              className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+              className={`flex min-w-0 w-full ${msg.role === "user" ? "justify-end" : "justify-start"}`}
             >
               <div
-                className={`max-w-[85%] px-6 py-4 rounded-[2rem] border relative transition-all duration-300 ${msg.role === "user"
+                className={`min-w-0 max-w-[92%] sm:max-w-[85%] px-4 sm:px-6 py-4 rounded-[2rem] border relative transition-all duration-300 ${msg.role === "user"
                   ? "bg-zinc-800 border-white/10 rounded-tr-none text-zinc-100 shadow-md"
                   : "bg-white/5 border-white/5 rounded-tl-none text-zinc-300 backdrop-blur-xl shadow-lg"
                   }`}
@@ -777,7 +854,7 @@ export default function SoulGuidePage() {
                     {msg.content}
                   </p>
                 ) : (
-                  <div className="prose prose-invert max-w-none text-[15px] leading-relaxed sm:text-base prose-p:leading-relaxed prose-li:leading-relaxed prose-strong:text-white prose-blockquote:quotes-none prose-blockquote:not-italic">
+                  <div className="prose prose-invert max-w-none min-w-0 text-[15px] leading-relaxed sm:text-base prose-p:leading-relaxed prose-li:leading-relaxed prose-strong:text-white prose-blockquote:quotes-none prose-blockquote:not-italic [overflow-wrap:anywhere] [&_pre]:max-w-full [&_pre]:overflow-x-auto [&_code]:break-words [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto">
                     <ReactMarkdown
                       remarkPlugins={[remarkGfm]}
                       components={{
@@ -871,7 +948,7 @@ export default function SoulGuidePage() {
 
       {/* ✅ Quest Saved Banner */}
       <AnimatePresence>
-        {questSaved && (
+        {(questSaved || isQuestAnalyzing || questSaveFailed) && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -879,17 +956,19 @@ export default function SoulGuidePage() {
             className="w-full px-6 py-2 bg-violet-500/10 border-t border-violet-500/20 flex items-center justify-center gap-2 z-40"
           >
             <span className="text-[11px] font-black text-violet-400 tracking-wide">
-              {isQuestAnalyzing 
-                ? "⏳ กำลังคำนวณและอัปเดตเควสใหม่ด้วย AI สักครู่..." 
-                : "✨ Quest วันนี้ถูกปรับสำเร็จแล้ว — ดูใน Dashboard ได้เลยครับ"}
+              {isQuestAnalyzing
+                ? "⏳ กำลังคำนวณและบันทึกเควสใหม่ด้วย AI สักครู่..."
+                : questSaveFailed
+                  ? "บันทึก Quest ไม่สำเร็จ ลองคุยปรับอีกครั้งนะครับ"
+                  : "✨ Quest วันนี้ถูกบันทึกแล้ว — ดูใน Dashboard ได้เลยครับ"}
             </span>
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* Input Area (Pinned to bottom) */}
-      <footer className="w-full bg-zinc-950/95 backdrop-blur-md border-t border-white/5 px-6 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] z-50">
-        <div className="max-w-3xl mx-auto flex flex-col items-center">
+      <footer className="w-full min-w-0 bg-zinc-950/95 backdrop-blur-md border-t border-white/5 px-3 sm:px-6 pt-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))] z-50">
+        <div className="w-full max-w-3xl min-w-0 mx-auto flex flex-col items-center">
           <AnimatePresence>
             {!isLoading && dynamicButtons.length > 0 && (
               <div className="flex overflow-x-auto gap-3 mb-5 w-full no-scrollbar pb-2">
@@ -926,7 +1005,7 @@ export default function SoulGuidePage() {
                 </Link>
               </div>
             ) : (
-              <div className="flex items-center bg-zinc-900 border border-white/10 rounded-[2.5rem] p-1.5 pl-2 shadow-2xl backdrop-blur-xl">
+              <div className="min-w-0 flex items-center bg-zinc-900 border border-white/10 rounded-[2.5rem] p-1.5 pl-2 shadow-2xl backdrop-blur-xl">
                 <button
                   onClick={() => setShowResetConfirm(true)}
                   className="w-11 h-11 flex items-center justify-center text-zinc-500 hover:text-blue-400 hover:bg-blue-500/10 rounded-full transition-all"
@@ -940,7 +1019,7 @@ export default function SoulGuidePage() {
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && handleSendMessage()}
                   placeholder="คุยกับ Mentor..."
-                  className="flex-1 bg-transparent outline-none text-sm text-zinc-300 placeholder:text-zinc-600 ml-2"
+                  className="min-w-0 flex-1 bg-transparent outline-none text-sm text-zinc-300 placeholder:text-zinc-600 ml-2"
                 />
                 <button
                   type="button"

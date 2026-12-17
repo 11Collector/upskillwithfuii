@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import typography from "@tailwindcss/typography";
 
 const config: Config = {
   content: [
@@ -7,9 +8,6 @@ const config: Config = {
   theme: {
     extend: {},
   },
-plugins: [
-  require('@tailwindcss/typography'),
-  // plugin อื่นๆ ของคุณ
-],
+  plugins: [typography],
 };
 export default config;

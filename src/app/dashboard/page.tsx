@@ -3121,8 +3121,27 @@ Day 21: [กิจกรรม]
   const dailyQuests = useMemo(() => {
     if (!todayDateStr || !user?.uid) return [];
 
-    const effectiveTrackId = todaySkillTrackId || activeSkillTrackId;
+    const effectiveTrackId = todaySkillTrackId || userData?.currentDailyTrackId || activeSkillTrackId;
     const effectiveTrackDay = todaySkillTrackDay || skillTrackCurrentDay || 1;
+    const customQuestOverrides = userData?.customQuestOverrides?.date === todayDateStr &&
+      userData?.customQuestOverrides?.trackId === effectiveTrackId
+      ? userData.customQuestOverrides
+      : null;
+
+    const cleanQuestTitle = (title: string) => title
+      .replace(/[*_`]/g, '')
+      .replace(/\s+(?:อยากปรับอะไร|อยากปรับตรงไหน|อยากปรับเพิ่ม|—\s*เวลา|–\s*เวลา)[\s\S]*$/u, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const applyQuestOverrides = (quests: any[]) => quests.map((quest) => {
+      const title = customQuestOverrides
+        ? quest.id === 2 ? (customQuestOverrides.personality || quest.title)
+          : quest.id === 3 ? (customQuestOverrides.finance || quest.title)
+            : quest.id === 4 ? (customQuestOverrides.challenge || quest.title)
+              : quest.title
+        : quest.title;
+      return { ...quest, title: cleanQuestTitle(title || '') };
+    });
 
     // 🔒 ล็อกคำโจทย์ประจำวันถ้ามีบันทึกไว้อยู่แล้ว เพื่อป้องกันโจทย์เปลี่ยนคำกลางคันขณะผู้ใช้กดเควส
     if (
@@ -3163,7 +3182,7 @@ Day 21: [กิจกรรม]
               return q;
             });
           }
-          return userData.currentDailyQuests;
+          return applyQuestOverrides(userData.currentDailyQuests);
         }
       }
     }
@@ -3250,7 +3269,7 @@ Day 21: [กิจกรรม]
           }
         }
 
-        return [
+        return applyQuestOverrides([
           {
             id: 1,
             type: "WHEEL",
@@ -3279,7 +3298,7 @@ Day 21: [กิจกรรม]
             xp: 10,
             subTag: skillQuests[2]?.tag || "วิชาทบทวน"
           }
-        ];
+        ]);
       }
     }
 
@@ -3453,8 +3472,8 @@ Day 21: [กิจกรรม]
     // ✅ 4. ดึงจาก CHALLENGE (ใช้ AI เจนถ้ามี หรือดึงจาก Pool เป็น fallback)
     qList[3].title = aiGeneratedQuestTitle || getUniqueQuestSlot(QUEST_POOL.CHALLENGE, [qList[0].title, qList[1].title, qList[2].title], 6.8, 3);
 
-    return qList;
-  }, [todayDateStr, user?.uid, todaySkillTrackId, todaySkillTrackDay, activeSkillTrackId, skillTrackCurrentDay, userData?.currentDailyTrackId, userData?.currentDailyQuests, aiSkillQuests, wheelArea, lastWheel, lastDisc, lastMoney, lastLibrarySoul, isRandomMode, customQuestTitle, randomWheelQuestTitle, wheelPlanDay, completedQuests, rerollCount, slotSeeds, aiGeneratedQuestTitle, aiGeneratedDiscTitle, aiGeneratedMoneyTitle, totalXP, userData?.questEnergyLevel, userData?.lastQuestEnergyDate]);
+    return applyQuestOverrides(qList);
+  }, [todayDateStr, user?.uid, todaySkillTrackId, todaySkillTrackDay, activeSkillTrackId, skillTrackCurrentDay, userData?.currentDailyTrackId, userData?.currentDailyQuests, userData?.customQuestOverrides?.date, userData?.customQuestOverrides?.trackId, userData?.customQuestOverrides?.challenge, userData?.customQuestOverrides?.personality, userData?.customQuestOverrides?.finance, aiSkillQuests, wheelArea, lastWheel, lastDisc, lastMoney, lastLibrarySoul, isRandomMode, customQuestTitle, randomWheelQuestTitle, wheelPlanDay, completedQuests, rerollCount, slotSeeds, aiGeneratedQuestTitle, aiGeneratedDiscTitle, aiGeneratedMoneyTitle, totalXP, userData?.questEnergyLevel, userData?.lastQuestEnergyDate]);
 
   // Sync computed dailyQuests to Firestore for other systems (like AI Mentor chat) to access
   const hasSyncedDailyQuestsRef = useRef<string>("");
@@ -3462,7 +3481,7 @@ Day 21: [กิจกรรม]
   useEffect(() => {
     if (!user?.uid || !todayDateStr || !userData || dailyQuests.length === 0) return;
 
-    const effectiveTrackId = todaySkillTrackId || activeSkillTrackId || null;
+    const effectiveTrackId = todaySkillTrackId || userData?.currentDailyTrackId || activeSkillTrackId || null;
     const syncKey = `${todayDateStr}_${effectiveTrackId}_${dailyQuests.map((q: any) => q.title).join('|')}`;
 
     if (hasSyncedDailyQuestsRef.current === syncKey) return;

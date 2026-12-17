@@ -673,6 +673,7 @@ ${isQuestMode ? `โหมดปรับ Quest (เมื่อผู้ใช�
     const decoder = new TextDecoder();
     let buffer = "";
     let fullStreamedReply = "";
+    let streamErrored = false;
 
     const stream = new ReadableStream({
       async start(streamController) {
@@ -712,12 +713,25 @@ ${isQuestMode ? `โหมดปรับ Quest (เมื่อผู้ใช�
               }
             }
           }
-        } catch (err) {
-          console.error("Stream reading error:", err);
-          streamController.error(err);
+        } catch (err: any) {
+          if (err?.name === "AbortError" && !req.signal.aborted) {
+            const timeoutReply = "ขออภัยครับ คำตอบใช้เวลานานเกินไป ลองส่งอีกครั้งนะครับ 🙏";
+            fullStreamedReply += timeoutReply;
+            try {
+              streamController.enqueue(encoder.encode(timeoutReply));
+            } catch {
+              streamErrored = true;
+            }
+          } else {
+            streamErrored = true;
+            if (!req.signal.aborted) {
+              console.error("Stream reading error:", err);
+              streamController.error(err);
+            }
+          }
         } finally {
           clearTimeout(timeout);
-          streamController.close();
+          if (!streamErrored && !req.signal.aborted) streamController.close();
 
           // Save assistant message to chat_history via adminDb
           if (fullStreamedReply.trim()) {
@@ -750,10 +764,10 @@ ${isQuestMode ? `โหมดปรับ Quest (เมื่อผู้ใช�
       releaseFreeChatQuota(authResult.uid).catch(() => {});
     }
 
-    console.error("Soul Guide API Error:", error);
     if (error?.name === "AbortError") {
-      return NextResponse.json({ error: "Request timeout" }, { status: 504 });
+      return NextResponse.json({ error: "คำตอบใช้เวลานานเกินไป ลองส่งอีกครั้งนะครับ 🙏" }, { status: 504 });
     }
+    console.error("Soul Guide API Error:", error);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }

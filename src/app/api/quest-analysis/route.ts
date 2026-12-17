@@ -12,38 +12,76 @@ const QuestAnalysisSchema = z.object({
   habitPool: z.array(z.string()).optional(),
   moneyPool: z.array(z.string()).optional(),
   challengePool: z.array(z.string()).optional(),
+  questTitleOverride: z.string().min(5).max(160).optional(),
+  questSlot: z.enum(['challenge', 'personality', 'finance']).optional(),
+  questPreferences: z.object({
+    focus: z.string().max(120).optional(),
+    challenge: z.string().max(1000).optional(),
+    duration: z.string().max(80).optional(),
+  }).optional(),
 });
 
 const emojiRegex = /^\p{Emoji}/u;
 
-function normalizeQuest(raw: string, defaultEmoji: string): string | null {
-  let normalized = raw.trim();
+function normalizeQuest(raw: string, defaultEmoji: string, maxLength = 65): string | null {
+  let normalized = raw
+    .replace(/[*_`]/g, '')
+    .replace(/\s+(?:อยากปรับอะไร|อยากปรับตรงไหน|อยากปรับเพิ่ม|—\s*เวลา|–\s*เวลา)[\s\S]*$/u, '')
+    .trim();
   if (!emojiRegex.test(normalized)) {
     normalized = `${defaultEmoji} ${normalized}`;
   } else {
     normalized = normalized.replace(/^(\p{Emoji})\s*/u, '$1 ');
   }
-  const isValid = normalized.length >= 5 && normalized.length <= 65;
+  const isValid = normalized.length >= 5 && normalized.length <= maxLength;
   return isValid ? normalized : null;
 }
 
+function fallbackQuestFromPreferences(preferences: Record<string, unknown> | null, targetSlot: string): string {
+  const defaults: Record<string, { emoji: string; task: string }> = {
+    challenge: { emoji: "🎯", task: "ลงมือทำเรื่องที่ค้างคาให้คืบหน้า 5 นาที" },
+    personality: { emoji: "🧠", task: "ฝึกทักษะที่เลือกไว้ 5 นาที" },
+    finance: { emoji: "🛒", task: "ทบทวนรายจ่ายวันนี้ 1 รายการ" },
+  };
+  const fallback = defaults[targetSlot] || defaults.challenge;
+  const focus = String(preferences?.focus || "").toLowerCase();
+  const emoji = targetSlot === "finance" ? "🛒"
+    : targetSlot === "personality" ? "🧠"
+      : focus.includes("อ่าน") || focus.includes("book") ? "📚"
+        : fallback.emoji;
+  const requestedTask = String(preferences?.challenge || "").replace(/\s+/g, " ").trim();
+  let task = requestedTask && !/^(ไม่มี|ยังไม่มี|ไม่ได้ระบุ)$/i.test(requestedTask)
+    ? requestedTask
+    : fallback.task;
+  if (focus.includes("อ่าน") || focus.includes("book")) {
+    task = task.replace(/^(?:อยาก(?:จะ)?\s*)?(?:อ่านหนังสือ|อ่าน)\s*/u, "อ่าน ");
+  } else {
+    task = task.replace(/^อยาก(?:จะ)?\s*/u, "");
+  }
+  return normalizeQuest(`${emoji} ${task}`, emoji, 160) || `${emoji} ${fallback.task}`;
+}
+
 async function callDeepSeek(prompt: string, maxTokens = 60): Promise<string> {
-  const response = await fetch('https://api.deepseek.com/chat/completions', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${process.env.DEEPSEEK_API_KEY}`,
-    },
-    body: JSON.stringify({
-      model: process.env.DEEPSEEK_MODEL || "deepseek-chat",
-      messages: [{ role: 'user', content: prompt }],
-      temperature: 0.7,
-      max_tokens: maxTokens,
-    }),
-  });
-  if (!response.ok) return '';
-  const data = await response.json();
-  return data.choices?.[0]?.message?.content?.trim() || '';
+  try {
+    const response = await fetch('https://api.deepseek.com/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${process.env.DEEPSEEK_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: process.env.DEEPSEEK_MODEL || "deepseek-chat",
+        messages: [{ role: 'user', content: prompt }],
+        temperature: 0.7,
+        max_tokens: maxTokens,
+      }),
+    });
+    if (!response.ok) return '';
+    const data = await response.json();
+    return data.choices?.[0]?.message?.content?.trim() || '';
+  } catch {
+    return '';
+  }
 }
 
 export async function POST(req: Request) {
@@ -81,7 +119,8 @@ export async function POST(req: Request) {
     const userSnap = await adminDb.collection('users').doc(authResult.uid).get();
     const userData = userSnap.data() || {};
     const todayCA = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
-    const questPreferences = (userData.questPreferences && userData.questPreferences.savedAt === todayCA) ? userData.questPreferences : null;
+    const savedQuestPreferences = (userData.questPreferences && userData.questPreferences.savedAt === todayCA) ? userData.questPreferences : null;
+    const questPreferences = parsed.data.questPreferences || savedQuestPreferences;
     
     // Resolve energy level: fallback to user's saved energyLevel from Firestore for today
     energyLevel = energyLevel || 
@@ -98,8 +137,8 @@ export async function POST(req: Request) {
     const currentPersonality = currentDailyQuests.find((q: any) => q.id === 2)?.title || userData.aiGeneratedDiscTitle || "";
     const currentFinance = currentDailyQuests.find((q: any) => q.id === 3)?.title || userData.aiGeneratedMoneyTitle || "";
 
-    let targetSlot = "challenge"; // default target
-    if (questPreferences) {
+    let targetSlot = parsed.data.questSlot || "challenge";
+    if (questPreferences && !parsed.data.questSlot) {
       const focusStr = (questPreferences.focus || "").toLowerCase();
       if (focusStr.includes("เงิน") || focusStr.includes("finance") || focusStr.includes("money") || focusStr.includes("ลงทุน") || focusStr.includes("finance/investment") || focusStr.includes("wealth") || focusStr.includes("เหรียญ") || focusStr.includes("coin") || focusStr.includes("token")) {
         targetSlot = "finance";
@@ -244,7 +283,9 @@ ${wheelAvoidRule}
 }`.trim();
 
     // Call DeepSeek once
-    const rawResult = await callDeepSeek(combinedPrompt, 200);
+    const rawResult = parsed.data.questTitleOverride
+      ? ''
+      : await callDeepSeek(combinedPrompt, 320);
 
     console.log("🤖 [API Quest Analysis] Raw DeepSeek output:", rawResult);
 
@@ -252,21 +293,65 @@ ${wheelAvoidRule}
     let personalityRaw = '';
     let moneyRaw = '';
 
-    try {
-      const jsonMatch = rawResult.match(/\{[\s\S]*\}/);
-      const parsedJson = jsonMatch ? JSON.parse(jsonMatch[0]) : JSON.parse(rawResult);
-      challengeRaw = parsedJson.challenge || '';
-      personalityRaw = parsedJson.personality || '';
-      moneyRaw = parsedJson.finance || parsedJson.money || '';
-      console.log("🤖 [API Quest Analysis] Extracted fields:", { challengeRaw, personalityRaw, moneyRaw });
-    } catch (e) {
-      console.error("❌ [API Quest Analysis] Error parsing JSON from DeepSeek:", e, "Raw result was:", rawResult);
+    if (rawResult) {
+      try {
+        const jsonMatch = rawResult.match(/\{[\s\S]*\}/);
+        const parsedJson = jsonMatch ? JSON.parse(jsonMatch[0]) : JSON.parse(rawResult);
+        challengeRaw = parsedJson.challenge || '';
+        personalityRaw = parsedJson.personality || '';
+        moneyRaw = parsedJson.finance || parsedJson.money || '';
+        console.log("🤖 [API Quest Analysis] Extracted fields:", { challengeRaw, personalityRaw, moneyRaw });
+      } catch (e) {
+        console.error("❌ [API Quest Analysis] Error parsing JSON from DeepSeek:", e, "Raw result was:", rawResult);
+      }
     }
 
-    const questTitle = normalizeQuest(challengeRaw, '🎯');
-    const discTitle = normalizeQuest(personalityRaw, '🧠');
-    const moneyTitle = normalizeQuest(moneyRaw, '🛒');
+    const generatedQuestTitle = normalizeQuest(challengeRaw, '🎯');
+    const generatedDiscTitle = normalizeQuest(personalityRaw, '🧠');
+    const generatedMoneyTitle = normalizeQuest(moneyRaw, '🛒');
+    const titleOverride = parsed.data.questTitleOverride
+      ? normalizeQuest(parsed.data.questTitleOverride, targetSlot === 'finance' ? '🛒' : targetSlot === 'personality' ? '🧠' : '🎯', 160)
+      : null;
+    const questTitle = questPreferences
+      ? targetSlot === "challenge" ? titleOverride || generatedQuestTitle || fallbackQuestFromPreferences(questPreferences, targetSlot) : currentChallenge || null
+      : generatedQuestTitle;
+    const discTitle = questPreferences
+      ? targetSlot === "personality" ? titleOverride || generatedDiscTitle || fallbackQuestFromPreferences(questPreferences, targetSlot) : currentPersonality || null
+      : generatedDiscTitle;
+    const moneyTitle = questPreferences
+      ? targetSlot === "finance" ? titleOverride || generatedMoneyTitle || fallbackQuestFromPreferences(questPreferences, targetSlot) : currentFinance || null
+      : generatedMoneyTitle;
     console.log("🤖 [API Quest Analysis] Normalized fields:", { questTitle, discTitle, moneyTitle });
+
+    if (questPreferences) {
+      const effectiveTrackId = userData.todaySkillTrackId ?? userData.currentDailyTrackId ?? userData.activeSkillTrackId ?? null;
+      const updatedDailyQuests = userData.lastActiveDate === todayCA && Array.isArray(currentDailyQuests) && currentDailyQuests.length === 4
+        ? currentDailyQuests.map((quest: any) => ({
+            ...quest,
+            title: quest.id === 2 ? (discTitle || quest.title)
+              : quest.id === 3 ? (moneyTitle || quest.title)
+                : quest.id === 4 ? (questTitle || quest.title)
+                  : quest.title
+          }))
+        : null;
+
+      await adminDb.collection("users").doc(authResult.uid).set({
+        questPreferences: { ...questPreferences, savedAt: todayCA },
+        questPrefsBlockDate: "",
+        lastQuestAnalysisDate: todayCA,
+        aiGeneratedQuestTitle: questTitle || userData.aiGeneratedQuestTitle || "",
+        aiGeneratedDiscTitle: discTitle || userData.aiGeneratedDiscTitle || "",
+        aiGeneratedMoneyTitle: moneyTitle || userData.aiGeneratedMoneyTitle || "",
+        customQuestOverrides: {
+          date: todayCA,
+          trackId: effectiveTrackId,
+          challenge: questTitle || "",
+          personality: discTitle || "",
+          finance: moneyTitle || "",
+        },
+        ...(updatedDailyQuests ? { currentDailyQuests: updatedDailyQuests } : {}),
+      }, { merge: true });
+    }
 
     logAiCall(authResult.uid, "quest_analysis").catch(() => {});
 
@@ -274,6 +359,7 @@ ${wheelAvoidRule}
       questTitle,
       discTitle,
       moneyTitle,
+      saved: !!questPreferences,
     });
 
   } catch (err: any) {
