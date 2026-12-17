@@ -102,8 +102,12 @@ function getArticleDateTimestamp(value: unknown): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function sortArticlesNewestFirst<T extends { date?: unknown }>(items: T[]): T[] {
-  return [...items].sort((a, b) => getArticleDateTimestamp(b.date) - getArticleDateTimestamp(a.date));
+function sortArticlesNewestFirst<T extends object>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    const aDate = "date" in a ? a.date : undefined;
+    const bDate = "date" in b ? b.date : undefined;
+    return getArticleDateTimestamp(bDate) - getArticleDateTimestamp(aDate);
+  });
 }
 
 interface GraphNode {
