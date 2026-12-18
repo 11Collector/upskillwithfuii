@@ -1329,10 +1329,41 @@ function SecondBrainContent() {
       const idToken = await auth.currentUser?.getIdToken(true);
       if (!idToken) throw new Error("กรุณาเข้าสู่ระบบใหม่ แล้วลองอีกครั้งครับ");
 
-      const parseJsonResponse = (raw: string) => {
+      const parseJsonResponse = (raw: string, type: "second_brain_scan_summarize" | "second_brain_scan") => {
         const cleaned = raw.replace(/```json/gi, "").replace(/```/g, "").trim();
         const objectMatch = cleaned.match(/\{[\s\S]*\}/);
-        return JSON.parse(objectMatch?.[0] || cleaned);
+        const candidate = (objectMatch?.[0] || cleaned)
+          .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ")
+          .replace(/,\s*([}\]])/g, "$1");
+
+        try {
+          return JSON.parse(candidate);
+        } catch {
+          const decode = (value: string) => value
+            .replace(/\\n/g, " ")
+            .replace(/\\r/g, " ")
+            .replace(/\\t/g, " ")
+            .replace(/\\\"/g, '"')
+            .replace(/\\\\/g, "\\");
+
+          if (type === "second_brain_scan_summarize") {
+            const summaries: { id: string; part: number; summary: string; keywords: string[] }[] = [];
+            const pattern = /"id"\s*:\s*"([^"\\]+)"\s*,\s*"part"\s*:\s*(\d+)\s*,\s*"summary"\s*:\s*"([\s\S]*?)"\s*,\s*"keywords"\s*:\s*\[([\s\S]*?)\]/g;
+            for (const match of candidate.matchAll(pattern)) {
+              const keywords = [...match[4].matchAll(/"((?:\\.|[^"\\])*)"/g)].map((item) => decode(item[1]));
+              summaries.push({ id: match[1], part: Number(match[2]), summary: decode(match[3]), keywords });
+            }
+            if (summaries.length) return { summaries };
+          } else {
+            const connections: { source: string; target: string; score: number; reason: string }[] = [];
+            const pattern = /"source"\s*:\s*"([^"\\]+)"[\s\S]*?"target"\s*:\s*"([^"\\]+)"[\s\S]*?"score"\s*:\s*(\d+)[\s\S]*?"reason"\s*:\s*"([\s\S]*?)"\s*\}/g;
+            for (const match of candidate.matchAll(pattern)) {
+              connections.push({ source: match[1], target: match[2], score: Number(match[3]), reason: decode(match[4]) });
+            }
+            if (connections.length) return { connections };
+          }
+          throw new Error("AI ส่งผลวิเคราะห์มาไม่ครบรูปแบบ กรุณากดสแกนอีกครั้งครับ");
+        }
       };
 
       const scanRequest = async (prompt: string, type: "second_brain_scan_summarize" | "second_brain_scan") => {
@@ -1346,21 +1377,61 @@ function SecondBrainContent() {
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.error || "AI Scan failed");
-        return parseJsonResponse(data.quote || "");
+        return parseJsonResponse(data.quote || "", type);
       };
 
       const pieces: { id: string; part: number; parts: number; title: string; category: string; text: string }[] = [];
       const expectedPartsByNote = new Map<string, number>();
+      const noteFingerprints = new Map<string, string>();
+      const summaryParts = new Map<string, Map<number, string>>();
+      const noteKeywords = new Map<string, Set<string>>();
+      const cachePrefix = `brain_scan_summary_${user.uid}_`;
+
+      const fingerprintFor = async (value: string) => {
+        try {
+          const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+          return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+        } catch {
+          let hash = 2166136261;
+          for (let index = 0; index < value.length; index++) hash = Math.imul(hash ^ value.charCodeAt(index), 16777619);
+          return `${value.length}-${(hash >>> 0).toString(36)}`;
+        }
+      };
+
       for (const note of notes) {
         const content = typeof note.content === "string" ? note.content : "";
         const textParts: string[] = content.match(/[\s\S]{1,2500}/g) || [""];
-        expectedPartsByNote.set(String(note.id), textParts.length);
+        const id = String(note.id);
+        const title = String(note.title || "ไม่มีชื่อ").slice(0, 160);
+        const category = String(note.category || "พัฒนาตัวเอง").slice(0, 80);
+        const fingerprint = await fingerprintFor(JSON.stringify({ title, category, content }));
+        expectedPartsByNote.set(id, textParts.length);
+        noteFingerprints.set(id, fingerprint);
+
+        try {
+          const cached = JSON.parse(localStorage.getItem(`${cachePrefix}${encodeURIComponent(id)}`) || "null");
+          const cachedParts = Array.isArray(cached?.parts) ? cached.parts : [];
+          const cacheIsValid = cached?.fingerprint === fingerprint && cachedParts.length === textParts.length &&
+            cachedParts.every((part: any, index: number) => part?.part === index && typeof part?.summary === "string");
+          if (cacheIsValid) {
+            summaryParts.set(id, new Map(cachedParts.map((part: any) => [part.part, part.summary])));
+            noteKeywords.set(id, new Set(cachedParts.flatMap((part: any) =>
+              Array.isArray(part.keywords) ? part.keywords.filter((keyword: unknown) => typeof keyword === "string") : []
+            )));
+            continue;
+          }
+        } catch {
+          try {
+            localStorage.removeItem(`${cachePrefix}${encodeURIComponent(id)}`);
+          } catch {}
+        }
+
         textParts.forEach((text, part) => pieces.push({
-          id: String(note.id),
+          id,
           part,
           parts: textParts.length,
-          title: String(note.title || "ไม่มีชื่อ").slice(0, 160),
-          category: String(note.category || "พัฒนาตัวเอง").slice(0, 80),
+          title,
+          category,
           text
         }));
       }
@@ -1380,30 +1451,62 @@ function SecondBrainContent() {
       }
       if (currentBatch.length) batches.push(currentBatch);
 
-      const summaryParts = new Map<string, Map<number, string>>();
-      const noteKeywords = new Map<string, Set<string>>();
       let completedScanSteps = 0;
       setScanProgress({ completed: 0, total: batches.length + 1 });
-      for (const batch of batches) {
-        const prompt = `สรุปสาระสำคัญของทุกส่วนโน้ตที่ส่งมา และคง id กับ part เดิมให้ครบทุกส่วน ห้ามเชื่อมโยงข้ามส่วนในขั้นนี้ ตอบ JSON เท่านั้นตามรูปแบบที่กำหนด:\n${JSON.stringify({ segments: batch })}`;
-        const parsed = await scanRequest(prompt, "second_brain_scan_summarize");
-        completedScanSteps += 1;
-        setScanProgress({ completed: completedScanSteps, total: batches.length + 1 });
-        const summaries = Array.isArray(parsed?.summaries) ? parsed.summaries : [];
-        for (const summary of summaries) {
-          const id = String(summary?.id || "");
-          const part = Number(summary?.part);
-          if (!id || !Number.isInteger(part)) continue;
-          if (!summaryParts.has(id)) summaryParts.set(id, new Map());
-          summaryParts.get(id)!.set(part, String(summary.summary || ""));
-          if (!noteKeywords.has(id)) noteKeywords.set(id, new Set());
-          if (Array.isArray(summary.keywords)) {
-            summary.keywords.forEach((keyword: unknown) => {
-              if (typeof keyword === "string" && keyword.trim()) noteKeywords.get(id)!.add(keyword.trim());
-            });
+      let nextBatchIndex = 0;
+      let summaryBatchError: unknown = null;
+      const summarizeBatch = async (batch: typeof pieces) => {
+        let pendingPieces = batch;
+        for (let attempt = 0; pendingPieces.length && attempt < 3; attempt++) {
+          const prompt = `สรุปสาระสำคัญของทุกส่วนโน้ตที่ส่งมา และคง id กับ part เดิมให้ครบทุกส่วน โดย part เริ่มที่ 0 และต้องคัดลอกค่าตรงตามข้อมูล ห้ามเชื่อมโยงข้ามส่วนในขั้นนี้ ห้ามใส่เครื่องหมายอัญประกาศคู่ใน summary ตอบ JSON เท่านั้นตามรูปแบบที่กำหนด:\n${JSON.stringify({ segments: pendingPieces })}`;
+          let parsed: any;
+          try {
+            parsed = await scanRequest(prompt, "second_brain_scan_summarize");
+          } catch (error) {
+            if (!(error instanceof Error) || !error.message.includes("AI ส่งผลวิเคราะห์มาไม่ครบรูปแบบ") || attempt === 2) throw error;
+            continue;
+          }
+          const summaries = Array.isArray(parsed?.summaries) ? parsed.summaries : [];
+          const expectedKeys = new Set(pendingPieces.map((piece) => `${piece.id}:${piece.part}`));
+          const returnedKeys = new Set<string>();
+
+          for (const summary of summaries) {
+            const id = String(summary?.id || "");
+            const part = Number(summary?.part);
+            const key = `${id}:${part}`;
+            if (!expectedKeys.has(key) || !Number.isInteger(part)) continue;
+            returnedKeys.add(key);
+            if (!summaryParts.has(id)) summaryParts.set(id, new Map());
+            summaryParts.get(id)!.set(part, String(summary.summary || ""));
+            if (!noteKeywords.has(id)) noteKeywords.set(id, new Set());
+            if (Array.isArray(summary.keywords)) {
+              summary.keywords.forEach((keyword: unknown) => {
+                if (typeof keyword === "string" && keyword.trim()) noteKeywords.get(id)!.add(keyword.trim());
+              });
+            }
+          }
+
+          pendingPieces = pendingPieces.filter((piece) => !returnedKeys.has(`${piece.id}:${piece.part}`));
+        }
+        if (pendingPieces.length) {
+          throw new Error(`AI สรุปโน้ตบางส่วนไม่ครบ (${pendingPieces.length} ส่วน) กรุณาลองสแกนอีกครั้งครับ`);
+        }
+      };
+
+      const summaryWorkers = Array.from({ length: Math.min(3, batches.length) }, async () => {
+        while (nextBatchIndex < batches.length && !summaryBatchError) {
+          const batch = batches[nextBatchIndex++];
+          try {
+            await summarizeBatch(batch);
+            completedScanSteps += 1;
+            setScanProgress({ completed: completedScanSteps, total: batches.length + 1 });
+          } catch (error) {
+            summaryBatchError = error;
           }
         }
-      }
+      });
+      await Promise.all(summaryWorkers);
+      if (summaryBatchError) throw summaryBatchError;
 
       const textBudget = Math.max(40, Math.min(260, Math.floor(70000 / notes.length) - 40));
       const noteSummaries = notes.map((note) => {
@@ -1413,6 +1516,17 @@ function SecondBrainContent() {
         if (!summaries || Array.from({ length: expectedParts }, (_, part) => summaries.has(part)).some((hasPart) => !hasPart)) {
           throw new Error(`สรุปโน้ตไม่ครบ: ${note.title || "ไม่มีชื่อ"} กรุณาลองสแกนอีกครั้งครับ`);
         }
+        try {
+          const keywords = [...(noteKeywords.get(id) || [])];
+          localStorage.setItem(`${cachePrefix}${encodeURIComponent(id)}`, JSON.stringify({
+            fingerprint: noteFingerprints.get(id),
+            parts: Array.from({ length: expectedParts }, (_, part) => ({
+              part,
+              summary: summaries.get(part),
+              keywords,
+            })),
+          }));
+        } catch {}
         const summary = [...summaries.entries()].sort(([a], [b]) => a - b).map(([, text]) => text).join(" ");
         const keywords = [...(noteKeywords.get(id) || [])].slice(0, 4).join(", ");
         const descriptor = `${String(note.title || "ไม่มีชื่อ")} | ${String(note.category || "พัฒนาตัวเอง")} | ${summary} | ${keywords}`;
