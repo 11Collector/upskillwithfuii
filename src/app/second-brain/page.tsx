@@ -96,6 +96,7 @@ interface GraphViewProps {
   aiSuggestions: any[];
   onTriggerAiScan: () => void;
   isAiScanning: boolean;
+  scanProgress: { completed: number; total: number } | null;
   isProMember: boolean;
   freeScansUsed: number;
 }
@@ -107,6 +108,7 @@ const GraphView: React.FC<GraphViewProps> = ({
   aiSuggestions,
   onTriggerAiScan,
   isAiScanning,
+  scanProgress,
   isProMember,
   freeScansUsed
 }) => {
@@ -705,7 +707,7 @@ const GraphView: React.FC<GraphViewProps> = ({
             {isAiScanning ? (
               <>
                 <Loader2 size={12} className="animate-spin" />
-                <span className="whitespace-nowrap">กำลังสแกน...</span>
+                <span className="whitespace-nowrap">{scanProgress ? `กำลังวิเคราะห์ ${scanProgress.completed}/${scanProgress.total}` : "กำลังสแกน..."}</span>
               </>
             ) : (
               <>
@@ -908,7 +910,7 @@ const GraphView: React.FC<GraphViewProps> = ({
             {isAiScanning ? (
               <>
                 <Loader2 size={12} className="animate-spin" />
-                กำลังสแกนสมอง...
+                {scanProgress ? `กำลังวิเคราะห์ ${scanProgress.completed}/${scanProgress.total}` : "กำลังสแกนสมอง..."}
               </>
             ) : (
               <>
@@ -1291,6 +1293,7 @@ function SecondBrainContent() {
     setShowAutocomplete(false);
   };
   const [isAiScanning, setIsAiScanning] = useState(false);
+  const [scanProgress, setScanProgress] = useState<{ completed: number; total: number } | null>(null);
   const [freeScansUsed, setFreeScansUsed] = useState(0);
 
   // Load cached AI suggestions
@@ -1315,11 +1318,6 @@ function SecondBrainContent() {
       return;
     }
 
-    if (notes.length < 2) {
-      alert("💡 ต้องมีโน้ตในระบบอย่างน้อย 2 รายการขึ้นไป เพื่อให้ AI วิเคราะห์ความเชื่อมโยงได้ครับ");
-      return;
-    }
-
     // Bypass check: allow if Pro OR freeScansUsed is under 3
     if (!isProMember && freeScansUsed >= 3) {
       alert("✨ ฟีเจอร์ AI Brain Scan วิเคราะห์ความเชื่อมโยง เป็นสิทธิ์เฉพาะสมาชิก PRO\n\nสามารถอัปเดตสมาชิกที่หน้าแดชบอร์ดได้ครับ");
@@ -1329,85 +1327,152 @@ function SecondBrainContent() {
     setIsAiScanning(true);
     try {
       const idToken = await auth.currentUser?.getIdToken(true);
-      
-      const notesSummary = notes.slice(0, 50).map(n => ({
-        id: n.id,
-        title: n.title || "ไม่มีชื่อ",
-        category: n.category || "พัฒนาตัวเอง",
-        snippet: (n.content || "").replace(/[#*`_-]/g, "").slice(0, 400)
-      }));
+      if (!idToken) throw new Error("กรุณาเข้าสู่ระบบใหม่ แล้วลองอีกครั้งครับ");
 
-      const promptText = `นี่คือรายการโน้ตทั้งหมดในสมองที่สองของผู้ใช้:\n${JSON.stringify(notesSummary, null, 2)}\n\nโปรดทำการจับคู่เชื่อมโยงไอเดียที่สัมพันธ์กัน และส่งคำตอบคืนเป็น JSON เท่านั้นตามกฎ`;
-
-      const response = await fetch("/api/quote", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${idToken}`
-        },
-        body: JSON.stringify({
-          prompt: promptText,
-          type: "second_brain_scan"
-        })
-      });
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error || "AI Scan failed");
-      }
-
-      const data = await response.json();
-      const rawQuote = data.quote || "";
-
-      let suggestions: any[] = [];
-      let cleaned = rawQuote
-        .replace(/```json/gi, "")
-        .replace(/```/g, "")
-        .trim();
-
-      // 1. Direct parse
-      try {
-        const parsed = JSON.parse(cleaned);
-        if (Array.isArray(parsed)) suggestions = parsed;
-        else if (parsed && Array.isArray(parsed.connections)) suggestions = parsed.connections;
-        else if (parsed && Array.isArray(parsed.suggestions)) suggestions = parsed.suggestions;
-      } catch (e) {}
-
-      // 2. Extracted block parse with trailing comma cleanup & control char stripping
-      if (suggestions.length === 0) {
-        const arrayMatch = cleaned.match(/\[[\s\S]*\]/);
+      const parseJsonResponse = (raw: string) => {
+        const cleaned = raw.replace(/```json/gi, "").replace(/```/g, "").trim();
         const objectMatch = cleaned.match(/\{[\s\S]*\}/);
-        const targetStr = arrayMatch ? arrayMatch[0] : objectMatch ? objectMatch[0] : cleaned;
-        const sanitized = targetStr
-          .replace(/,\s*([\]}])/g, "$1")
-          .replace(/[\u0000-\u001F]+/g, " ");
+        return JSON.parse(objectMatch?.[0] || cleaned);
+      };
 
-        try {
-          const parsed = JSON.parse(sanitized);
-          if (Array.isArray(parsed)) suggestions = parsed;
-          else if (parsed && Array.isArray(parsed.connections)) suggestions = parsed.connections;
-          else if (parsed && Array.isArray(parsed.suggestions)) suggestions = parsed.suggestions;
-        } catch (e) {}
+      const scanRequest = async (prompt: string, type: "second_brain_scan_summarize" | "second_brain_scan") => {
+        const response = await fetch("/api/quote", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${idToken}`
+          },
+          body: JSON.stringify({ prompt, type })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || "AI Scan failed");
+        return parseJsonResponse(data.quote || "");
+      };
+
+      const pieces: { id: string; part: number; parts: number; title: string; category: string; text: string }[] = [];
+      const expectedPartsByNote = new Map<string, number>();
+      for (const note of notes) {
+        const content = typeof note.content === "string" ? note.content : "";
+        const textParts: string[] = content.match(/[\s\S]{1,2500}/g) || [""];
+        expectedPartsByNote.set(String(note.id), textParts.length);
+        textParts.forEach((text, part) => pieces.push({
+          id: String(note.id),
+          part,
+          parts: textParts.length,
+          title: String(note.title || "ไม่มีชื่อ").slice(0, 160),
+          category: String(note.category || "พัฒนาตัวเอง").slice(0, 80),
+          text
+        }));
       }
 
-      // 3. Robust Regex Fallback if LLM output had unescaped quotes or malformed JSON
-      if (suggestions.length === 0) {
-        const sourceMatches = [...cleaned.matchAll(/"source"\s*:\s*"([^"]+)"/g)];
-        const targetMatches = [...cleaned.matchAll(/"target"\s*:\s*"([^"]+)"/g)];
-        const reasonMatches = [...cleaned.matchAll(/"reason"\s*:\s*"([^"\r\n]*)"/g)];
-        const scoreMatches = [...cleaned.matchAll(/"score"\s*:\s*(\d+)/g)];
+      const batches: typeof pieces[] = [];
+      let currentBatch: typeof pieces = [];
+      let currentBatchChars = 0;
+      for (const piece of pieces) {
+        const pieceChars = JSON.stringify(piece).length;
+        if (currentBatch.length && (currentBatch.length >= 20 || currentBatchChars + pieceChars > 35000)) {
+          batches.push(currentBatch);
+          currentBatch = [];
+          currentBatchChars = 0;
+        }
+        currentBatch.push(piece);
+        currentBatchChars += pieceChars;
+      }
+      if (currentBatch.length) batches.push(currentBatch);
 
-        for (let i = 0; i < sourceMatches.length; i++) {
-          if (sourceMatches[i] && targetMatches[i]) {
-            suggestions.push({
-              source: sourceMatches[i][1],
-              target: targetMatches[i][1],
-              score: scoreMatches[i] ? Number(scoreMatches[i][1]) : 85,
-              reason: reasonMatches[i] ? reasonMatches[i][1] : "พบจุดเชื่อมโยงเชิงแนวคิดระหว่างบันทึก"
+      const summaryParts = new Map<string, Map<number, string>>();
+      const noteKeywords = new Map<string, Set<string>>();
+      let completedScanSteps = 0;
+      setScanProgress({ completed: 0, total: batches.length + 1 });
+      for (const batch of batches) {
+        const prompt = `สรุปสาระสำคัญของทุกส่วนโน้ตที่ส่งมา และคง id กับ part เดิมให้ครบทุกส่วน ห้ามเชื่อมโยงข้ามส่วนในขั้นนี้ ตอบ JSON เท่านั้นตามรูปแบบที่กำหนด:\n${JSON.stringify({ segments: batch })}`;
+        const parsed = await scanRequest(prompt, "second_brain_scan_summarize");
+        completedScanSteps += 1;
+        setScanProgress({ completed: completedScanSteps, total: batches.length + 1 });
+        const summaries = Array.isArray(parsed?.summaries) ? parsed.summaries : [];
+        for (const summary of summaries) {
+          const id = String(summary?.id || "");
+          const part = Number(summary?.part);
+          if (!id || !Number.isInteger(part)) continue;
+          if (!summaryParts.has(id)) summaryParts.set(id, new Map());
+          summaryParts.get(id)!.set(part, String(summary.summary || ""));
+          if (!noteKeywords.has(id)) noteKeywords.set(id, new Set());
+          if (Array.isArray(summary.keywords)) {
+            summary.keywords.forEach((keyword: unknown) => {
+              if (typeof keyword === "string" && keyword.trim()) noteKeywords.get(id)!.add(keyword.trim());
             });
           }
         }
       }
+
+      const textBudget = Math.max(40, Math.min(260, Math.floor(70000 / notes.length) - 40));
+      const noteSummaries = notes.map((note) => {
+        const id = String(note.id);
+        const summaries = summaryParts.get(id);
+        const expectedParts = expectedPartsByNote.get(id) || 0;
+        if (!summaries || Array.from({ length: expectedParts }, (_, part) => summaries.has(part)).some((hasPart) => !hasPart)) {
+          throw new Error(`สรุปโน้ตไม่ครบ: ${note.title || "ไม่มีชื่อ"} กรุณาลองสแกนอีกครั้งครับ`);
+        }
+        const summary = [...summaries.entries()].sort(([a], [b]) => a - b).map(([, text]) => text).join(" ");
+        const keywords = [...(noteKeywords.get(id) || [])].slice(0, 4).join(", ");
+        const descriptor = `${String(note.title || "ไม่มีชื่อ")} | ${String(note.category || "พัฒนาตัวเอง")} | ${summary} | ${keywords}`;
+        return { id, text: descriptor.slice(0, textBudget) };
+      });
+
+      const connectionTasks: string[] = [];
+      const connectionPrompt = `วิเคราะห์ความเชื่อมโยงเชิงแนวคิดระหว่างโน้ตทั้งหมดในรายการนี้ โดยอ้างอิง id เท่านั้น เลือกเฉพาะความเชื่อมโยงที่มีนัยสำคัญจริง คะแนนตั้งแต่ 75 ขึ้นไป และตอบ JSON เท่านั้น:\n${JSON.stringify({ notes: noteSummaries })}`;
+      if (connectionPrompt.length <= 95000) {
+        connectionTasks.push(connectionPrompt);
+      } else {
+        const groups: typeof noteSummaries[] = [];
+        let group: typeof noteSummaries = [];
+        let groupSize = 0;
+        for (const summary of noteSummaries) {
+          const size = JSON.stringify(summary).length;
+          if (group.length && (group.length >= 120 || groupSize + size > 30000)) {
+            groups.push(group);
+            group = [];
+            groupSize = 0;
+          }
+          group.push(summary);
+          groupSize += size;
+        }
+        if (group.length) groups.push(group);
+
+        for (let left = 0; left < groups.length; left++) {
+          for (let right = left; right < groups.length; right++) {
+            const pairPrompt = left === right
+              ? `วิเคราะห์โน้ตทั้งหมดในกลุ่มนี้ และคืนเฉพาะคู่ที่เชื่อมโยงกันอย่างมีนัยสำคัญ คะแนนตั้งแต่ 75 ขึ้นไป อ้างอิง id เท่านั้น:\n${JSON.stringify({ notes: groups[left] })}`
+              : `วิเคราะห์ความเชื่อมโยงเฉพาะคู่ที่มีหนึ่งโน้ตจากกลุ่ม A และอีกหนึ่งโน้ตจากกลุ่ม B ห้ามจับคู่ภายในกลุ่มเดียวกัน คะแนนตั้งแต่ 75 ขึ้นไป อ้างอิง id เท่านั้น:\n${JSON.stringify({ groupA: groups[left], groupB: groups[right] })}`;
+            connectionTasks.push(pairPrompt);
+          }
+        }
+      }
+      setScanProgress({ completed: completedScanSteps, total: batches.length + connectionTasks.length });
+      let suggestions: any[] = [];
+      for (const prompt of connectionTasks) {
+        const parsedConnections = await scanRequest(prompt, "second_brain_scan");
+        completedScanSteps += 1;
+        setScanProgress({ completed: completedScanSteps, total: batches.length + connectionTasks.length });
+        const connections = Array.isArray(parsedConnections?.connections)
+          ? parsedConnections.connections
+          : Array.isArray(parsedConnections?.suggestions)
+            ? parsedConnections.suggestions
+            : [];
+        suggestions.push(...connections);
+      }
+
+      const noteIds = new Set(notes.map((note) => String(note.id)));
+      suggestions = suggestions.filter((item) => noteIds.has(String(item?.source)) && noteIds.has(String(item?.target)));
+      const uniqueConnections = new Map<string, any>();
+      for (const suggestion of suggestions) {
+        const source = String(suggestion.source);
+        const target = String(suggestion.target);
+        const key = [source, target].sort().join(":");
+        const existing = uniqueConnections.get(key);
+        if (!existing || Number(suggestion.score) > Number(existing.score)) uniqueConnections.set(key, suggestion);
+      }
+      suggestions = [...uniqueConnections.values()];
 
       setAiSuggestions(suggestions);
       localStorage.setItem(`ai_suggestions_${user.uid}`, JSON.stringify(suggestions));
@@ -1435,6 +1500,7 @@ function SecondBrainContent() {
       alert("❌ เกิดข้อผิดพลาดในการสแกนสมองด้วย AI: " + error.message);
     } finally {
       setIsAiScanning(false);
+      setScanProgress(null);
     }
   };
 
@@ -2733,6 +2799,7 @@ ${noteContent}`;
                   aiSuggestions={aiSuggestions}
                   onTriggerAiScan={handleCallAiScan}
                   isAiScanning={isAiScanning}
+                  scanProgress={scanProgress}
                   isProMember={isProMember}
                   freeScansUsed={freeScansUsed}
                 />
