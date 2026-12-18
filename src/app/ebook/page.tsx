@@ -24,6 +24,7 @@ const HIGHLIGHTS = [
   "41 บทความในการพัฒนาตัวเอง ธุรกิจ ชีวิต",
   "QR Code เชื่อมไปยัง Tools ช่วย Self-awareness",
   "ซื้อครั้งเดียว ดาวน์โหลดได้ตลอด",
+  "สมาชิก Lifetime ดาวน์โหลดฟรี",
   "แถมสิทธิ์ PRO ฟรี 1 เดือน",
 ];
 
@@ -31,6 +32,7 @@ export default function EbookPage() {
   const [errorMsg, setErrorMsg] = useState("");
   const [user, setUser] = useState<User | null>(null);
   const [hasAccess, setHasAccess] = useState(false);
+  const [accessType, setAccessType] = useState<"lifetime" | "purchase" | null>(null);
   const [checkingAccess, setCheckingAccess] = useState(true);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -55,6 +57,7 @@ export default function EbookPage() {
       setUser(currentUser);
       if (!currentUser) {
         setHasAccess(false);
+        setAccessType(null);
         setCheckingAccess(false);
       }
     });
@@ -88,7 +91,10 @@ export default function EbookPage() {
         }
         const accessRes = await fetch("/api/ebook-access", { headers: { Authorization: `Bearer ${token}` } });
         const data = await accessRes.json().catch(() => null);
-        if (!cancelled) setHasAccess(accessRes.ok && data?.hasAccess === true);
+        if (!cancelled) {
+          setHasAccess(accessRes.ok && data?.hasAccess === true);
+          setAccessType(accessRes.ok ? data?.accessType ?? null : null);
+        }
       } catch {
         if (!cancelled) setErrorMsg("ตรวจสอบสถานะการซื้อไม่สำเร็จ กรุณารีเฟรชหน้า");
       } finally {
@@ -169,8 +175,12 @@ export default function EbookPage() {
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-700">
             <Sparkles size={22} />
           </div>
-          <h2 className="text-lg font-extrabold mb-1">คุณเป็นเจ้าของ E-Book แล้ว</h2>
-          <p className="text-sm mb-6" style={{ color: "#5a5a5a" }}>ดาวน์โหลดไฟล์ PDF ได้ทุกเมื่อจากหน้านี้</p>
+          <h2 className="text-lg font-extrabold mb-1">
+            {accessType === "lifetime" ? "สมาชิก Lifetime ดาวน์โหลด E-Book ฟรี" : "คุณเป็นเจ้าของ E-Book แล้ว"}
+          </h2>
+          <p className="text-sm mb-6" style={{ color: "#5a5a5a" }}>
+            {accessType === "lifetime" ? "ขอบคุณที่เป็นสมาชิก Lifetime ดาวน์โหลดไฟล์ PDF ได้ทุกเมื่อ" : "ดาวน์โหลดไฟล์ PDF ได้ทุกเมื่อจากหน้านี้"}
+          </p>
           {errorMsg && <p className="text-xs text-center mb-3" style={{ color: "#c0392b" }}>{errorMsg}</p>}
           <button
             type="button"
@@ -190,11 +200,11 @@ export default function EbookPage() {
           style={{ background: "#fff", border: "1px solid rgba(123,24,24,0.12)", boxShadow: "0 8px 32px rgba(123,24,24,0.08)" }}
         >
           <div className="text-center">
-            <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+            <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-amber-100 text-amber-700">
               <Sparkles size={20} />
             </div>
             <h2 className="text-base font-extrabold">เป็นเจ้าของ E-Book</h2>
-            <p className="text-xs mt-1" style={{ color: "#5a5a5a" }}>
+            <p className="text-sm mt-1" style={{ color: "#5a5a5a" }}>
               จ่ายครั้งเดียว ดาวน์โหลดไฟล์ PDF ได้ตลอด
             </p>
           </div>
@@ -208,10 +218,19 @@ export default function EbookPage() {
           >
             {checkoutLoading ? "กำลังเปิดหน้าชำระเงิน..." : user ? <><Lock size={15} />ซื้อ E-Book · 450 บาท</> : <>เข้าสู่ระบบเพื่อซื้อ · 450 บาท<ChevronRight size={15} /></>}
           </button>
-          <p className="text-xs text-center" style={{ color: "#aaa" }}>ชำระผ่าน Stripe ด้วยบัตรหรือ PromptPay รับสิทธิ์ PRO ฟรี 1 เดือนหลังชำระสำเร็จ</p>
-          <p className="text-[11px] text-center" style={{ color: "#aaa" }}>สมาชิก PRO ปัจจุบันจะได้รับเดือนโบนัสต่อท้ายสิทธิ์ที่มีอยู่ · สมาชิก Lifetime ใช้งาน PRO ได้ตลอดอยู่แล้ว</p>
-          <p className="text-[11px] text-center leading-relaxed" style={{ color: "#777" }}>
-            ไม่พอใจ E-Book? ขอคืนเงินเต็มจำนวนได้ภายใน 7 วันหลังชำระเงิน ติดต่อ <a href="mailto:upskillwithfuii@gmail.com" className="font-bold underline underline-offset-2" style={{ color: "#7B1818" }}>upskillwithfuii@gmail.com</a>
+          <div className="flex flex-wrap justify-center gap-2">
+            <span className="rounded-full px-3 py-1.5 text-[11px] font-bold" style={{ background: "rgba(123,24,24,0.07)", color: "#7B1818" }}>
+              PRO ฟรี 1 เดือน
+            </span>
+            <span className="rounded-full px-3 py-1.5 text-[11px] font-bold" style={{ background: "rgba(180,83,9,0.08)", color: "#92400e" }}>
+              Lifetime ดาวน์โหลดฟรี
+            </span>
+          </div>
+          <p className="text-[11px] text-center" style={{ color: "#666" }}>
+            สมาชิก PRO ได้เดือนโบนัสต่อท้ายสิทธิ์เดิม · ชำระผ่านบัตรหรือ PromptPay
+          </p>
+          <p className="text-[11px] text-center leading-relaxed" style={{ color: "#666" }}>
+            คืนเงินเต็มจำนวนได้ภายใน 7 วัน · <a href="mailto:upskillwithfuii@gmail.com" className="font-bold underline underline-offset-2" style={{ color: "#7B1818" }}>ติดต่อเรา</a>
           </p>
         </motion.div>
       )}

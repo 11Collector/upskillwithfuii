@@ -1,5 +1,11 @@
 type UserAccessData = Record<string, unknown>;
 
+export function hasLifetimeEbookAccess(userData: UserAccessData | null | undefined) {
+  return userData?.isLifetimeMember === true ||
+    userData?.subscriptionPlan === "lifetime" ||
+    userData?.subscription_plan === "lifetime";
+}
+
 function toTimestamp(value: unknown): number | null {
   if (value instanceof Date) return value.getTime();
   if (typeof value === "number") return value;

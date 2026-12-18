@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
 import { verifyAuthToken, isAuthError } from "@/lib/auth-middleware";
+import { adminDb } from "@/lib/firebase-admin";
+import { hasLifetimeEbookAccess } from "@/lib/pro-access";
 
 const stripe = process.env.STRIPE_SECRET_KEY
   ? new Stripe(process.env.STRIPE_SECRET_KEY, { apiVersion: "2024-04-10" as any })
@@ -12,6 +14,11 @@ export async function POST(req: Request) {
   if (!stripe) return NextResponse.json({ error: "ระบบชำระเงินยังไม่พร้อมใช้งาน" }, { status: 500 });
 
   try {
+    const userDoc = await adminDb.collection("users").doc(authResult.uid).get();
+    if (hasLifetimeEbookAccess(userDoc.data())) {
+      return NextResponse.json({ error: "สมาชิก Lifetime ดาวน์โหลด E-Book ได้ฟรีครับ" }, { status: 409 });
+    }
+
     const requestOrigin = new URL(req.url).origin;
     const isLocal = /localhost|127\.0\.0\.1|\[::1\]/.test(requestOrigin);
     const origin = isLocal ? requestOrigin : process.env.NEXT_PUBLIC_BASE_URL || requestOrigin;

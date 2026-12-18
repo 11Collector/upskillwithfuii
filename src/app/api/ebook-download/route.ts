@@ -3,6 +3,7 @@ import { readFile } from "fs/promises";
 import path from "path";
 import { verifyAuthToken, isAuthError } from "@/lib/auth-middleware";
 import { adminDb } from "@/lib/firebase-admin";
+import { hasLifetimeEbookAccess } from "@/lib/pro-access";
 
 export async function GET(req: Request) {
   const authResult = await verifyAuthToken(req);
@@ -10,7 +11,8 @@ export async function GET(req: Request) {
 
   try {
     const userDoc = await adminDb.collection("users").doc(authResult.uid).get();
-    if (userDoc.data()?.ebookPurchased !== true) {
+    const userData = userDoc.data();
+    if (userData?.ebookPurchased !== true && !hasLifetimeEbookAccess(userData)) {
       return NextResponse.json({ error: "ดาวน์โหลดได้หลังชำระค่า E-Book 450 บาทแล้วครับ" }, { status: 403 });
     }
   } catch (error) {
