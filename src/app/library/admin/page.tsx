@@ -9,7 +9,7 @@ import {
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 import { useRouter } from "next/navigation";
 import { mockArticles } from "@/constants/article";
-import { Loader2, Plus, Save, Trash2, RefreshCw, ChevronLeft } from "lucide-react";
+import { Loader2, Plus, Save, Trash2, RefreshCw, ChevronLeft, Pencil, X } from "lucide-react";
 import Link from "next/link";
 
 const ADMIN_EMAILS = Array.from(new Set(["emotion.tuii@gmail.com", "upskillwithfuii@gmail.com", ...(process.env.NEXT_PUBLIC_ADMIN_EMAILS ?? "").toLowerCase().split(",")].filter(Boolean)));
@@ -20,6 +20,7 @@ export default function LibraryAdmin() {
   const [isSaving, setIsSaving] = useState(false);
   const [isAuthorized, setIsAuthorized] = useState(false);
   const [authChecked, setAuthChecked] = useState(false);
+  const [editingArticleId, setEditingArticleId] = useState<string | null>(null);
   const router = useRouter();
 
   // Form State
@@ -88,12 +89,15 @@ export default function LibraryAdmin() {
     e.preventDefault();
     setIsSaving(true);
     try {
-      const nextId = articles.length > 0 ? Math.max(...articles.map(a => a.id || 0)) + 1 : 1;
-      await addDoc(collection(db, "articles"), {
-        ...formData,
-        id: nextId
-      });
-      alert("บันทึกบทความสำเร็จ!");
+      if (editingArticleId) {
+        await updateDoc(doc(db, "articles", editingArticleId), formData);
+        alert("อัปเดตบทความสำเร็จ!");
+      } else {
+        const nextId = articles.length > 0 ? Math.max(...articles.map(a => a.id || 0)) + 1 : 1;
+        await addDoc(collection(db, "articles"), { ...formData, id: nextId });
+        alert("บันทึกบทความสำเร็จ!");
+      }
+      setEditingArticleId(null);
       setFormData({
         title: "",
         slug: "",
@@ -110,6 +114,29 @@ export default function LibraryAdmin() {
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const startEditing = (article: any) => {
+    setEditingArticleId(article.firestoreId);
+    setFormData({
+      title: article.title ?? "",
+      slug: article.slug ?? "",
+      excerpt: article.excerpt ?? article.description ?? "",
+      summary: article.summary ?? "",
+      category: article.category ?? "พัฒนาตัวเอง",
+      readTime: article.readTime ?? "5 นาที",
+      date: article.date ?? "",
+      content: article.content ?? "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const cancelEditing = () => {
+    setEditingArticleId(null);
+    setFormData({
+      title: "", slug: "", excerpt: "", summary: "", category: "พัฒนาตัวเอง", readTime: "5 นาที",
+      date: new Date().toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" }), content: "",
+    });
   };
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -174,8 +201,10 @@ export default function LibraryAdmin() {
           {/* Form Section */}
           <div className="bg-[#111] p-8 rounded-[2.5rem] border border-white/5">
             <h2 className="text-xl font-black text-white mb-8 flex items-center gap-2">
-              <Plus size={20} className="text-amber-500" /> เพิ่มบทความใหม่
+              {editingArticleId ? <Pencil size={20} className="text-amber-500" /> : <Plus size={20} className="text-amber-500" />}
+              {editingArticleId ? "แก้ไขบทความ" : "เพิ่มบทความใหม่"}
             </h2>
+            {editingArticleId && <button type="button" onClick={cancelEditing} className="mb-5 inline-flex items-center gap-2 text-xs text-slate-400 hover:text-white"><X size={14} /> ยกเลิกการแก้ไข</button>}
             <form onSubmit={handleSubmit} className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
@@ -278,7 +307,7 @@ export default function LibraryAdmin() {
                 disabled={isSaving}
                 className="w-full bg-amber-500 text-black font-black py-4 rounded-2xl hover:bg-amber-400 transition-all flex items-center justify-center gap-2"
               >
-                {isSaving ? <Loader2 className="animate-spin" size={20} /> : <><Save size={20} /> บันทึกและโพสต์บทความ</>}
+                {isSaving ? <Loader2 className="animate-spin" size={20} /> : <><Save size={20} /> {editingArticleId ? "บันทึกการแก้ไข" : "บันทึกและโพสต์บทความ"}</>}
               </button>
             </form>
           </div>
@@ -309,6 +338,10 @@ export default function LibraryAdmin() {
                         <h3 className="font-bold text-white group-hover:text-amber-400 transition-colors">{article.title}</h3>
                         <p className="text-[10px] text-slate-500 mt-1">{article.slug}</p>
                       </div>
+                      <div className="flex items-center gap-1">
+                      <button type="button" onClick={() => startEditing(article)} className="p-2 rounded-xl text-slate-500 hover:text-amber-400 hover:bg-amber-500/10" aria-label={`แก้ไข ${article.title}`}>
+                        <Pencil size={16} />
+                      </button>
                       <button 
                         disabled={deletingId === article.firestoreId}
                         onClick={() => handleDelete(article.firestoreId)}
@@ -324,6 +357,7 @@ export default function LibraryAdmin() {
                           <Trash2 size={16} />
                         )}
                       </button>
+                      </div>
                     </div>
                   </div>
                 ))}

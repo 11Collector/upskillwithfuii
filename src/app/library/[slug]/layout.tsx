@@ -13,7 +13,8 @@ function thaiDateToISO(thaiDate: string): string {
   };
   const parts = thaiDate.trim().split(/\s+/);
   if (parts.length < 3) return new Date().toISOString();
-  const [day, mon, year] = parts;
+  const [day, mon, rawYear] = parts;
+  const year = Number(rawYear) > 2400 ? String(Number(rawYear) - 543) : rawYear;
   const month = MONTHS[mon] ?? "01";
   return `${year}-${month}-${day.padStart(2, "0")}`;
 }

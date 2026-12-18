@@ -14,6 +14,7 @@ import { hasEbookProBonus } from "@/lib/pro-access";
 
 // ✅ 1. นำเข้าข้อมูล
 import { mockArticles } from "@/constants/article";
+import { formatLibraryDate, getLibraryDateTimestamp } from "@/utils/libraryDate";
 import { db, auth, storage, googleProvider } from "@/lib/firebase";
 import { doc, getDoc, onSnapshot, collection, addDoc, updateDoc, deleteDoc, query, orderBy, setDoc, serverTimestamp } from "firebase/firestore";
 import { onAuthStateChanged, signInWithPopup } from "firebase/auth";
@@ -63,50 +64,11 @@ const cardVariants: Variants = {
   show: { opacity: 1, y: 0, scale: 1, transition: { type: "spring", stiffness: 260, damping: 20 } }
 };
 
-const ARTICLE_MONTHS: Record<string, number> = {
-  jan: 1, january: 1, มค: 1, มกราคม: 1,
-  feb: 2, february: 2, กพ: 2, กุมภาพันธ์: 2,
-  mar: 3, march: 3, มีค: 3, มีนาคม: 3,
-  apr: 4, april: 4, เมย: 4, เมษายน: 4,
-  may: 5, พค: 5, พฤษภาคม: 5,
-  jun: 6, june: 6, มิย: 6, มิถุนายน: 6,
-  jul: 7, july: 7, กค: 7, กรกฎาคม: 7,
-  aug: 8, august: 8, สค: 8, สิงหาคม: 8,
-  sep: 9, september: 9, กย: 9, กันยายน: 9,
-  oct: 10, october: 10, ตค: 10, ตุลาคม: 10,
-  nov: 11, november: 11, พย: 11, พฤศจิกายน: 11,
-  dec: 12, december: 12, ธค: 12, ธันวาคม: 12,
-};
-
-function getArticleDateTimestamp(value: unknown): number {
-  if (value && typeof value === "object" && "toDate" in value && typeof value.toDate === "function") {
-    return value.toDate().getTime();
-  }
-  if (value instanceof Date) return value.getTime();
-  if (typeof value !== "string") return 0;
-
-  const normalized = value.trim();
-  const isoMatch = normalized.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (isoMatch) return Date.UTC(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
-
-  const thaiDateMatch = normalized.match(/(\d{1,2})\s+([\p{L}.]+)\s+(\d{4})/u);
-  if (thaiDateMatch) {
-    const monthName = thaiDateMatch[2].replace(/\./g, "").toLocaleLowerCase("th-TH");
-    const month = ARTICLE_MONTHS[monthName];
-    let year = Number(thaiDateMatch[3]);
-    if (year >= 2400) year -= 543;
-    if (month) return Date.UTC(year, month - 1, Number(thaiDateMatch[1]));
-  }
-
-  const parsed = Date.parse(normalized);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
 function sortArticlesNewestFirst<T extends object>(items: T[]): T[] {
   return [...items].sort((a, b) => {
     const aDate = "date" in a ? a.date : undefined;
     const bDate = "date" in b ? b.date : undefined;
-    return getArticleDateTimestamp(bDate) - getArticleDateTimestamp(aDate);
+    return getLibraryDateTimestamp(bDate) - getLibraryDateTimestamp(aDate);
   });
 }
 
@@ -1854,14 +1816,14 @@ ${noteContent}`;
     };
   }, [isMounted]);
 
-  const filteredArticles = articles.filter(article => {
+  const filteredArticles = sortArticlesNewestFirst(articles.filter(article => {
     const matchesCategory = activeCategory === "ทั้งหมด" || article.category === activeCategory;
     const isRead = readArticles.includes(article.slug);
     const matchesStatus = statusFilter === "ทั้งหมด"
       || (statusFilter === "อ่านแล้ว" && isRead)
       || (statusFilter === "ยังไม่อ่าน" && !isRead);
     return matchesCategory && matchesStatus;
-  });
+  }));
 
   const handleGoogleLogin = async () => {
     try {
@@ -2028,7 +1990,7 @@ ${noteContent}`;
               variants={containerVariants}
               className="grid grid-cols-1 md:grid-cols-2 gap-6"
             >
-              <AnimatePresence mode="popLayout">
+              <AnimatePresence mode="sync">
                 {filteredArticles.length === 0 && !loading && (
                   <motion.div
                     initial={{ opacity: 0, y: 10 }}
@@ -2055,7 +2017,6 @@ ${noteContent}`;
                     <motion.div
                       key={article.id}
                       variants={cardVariants}
-                      layout
                       className="h-full"
                     >
                       <Link href={`/library/${article.slug}`} className="group block h-full">
@@ -2094,7 +2055,7 @@ ${noteContent}`;
                           </div>
 
                           <div className="flex items-center justify-between mt-auto pt-6 border-t border-white/5">
-                            <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">{article.date}</span>
+                            <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest">{formatLibraryDate(article.date)}</span>
                             <div className="flex items-center gap-2 text-xs font-black text-amber-500 group-hover:gap-3 transition-all uppercase tracking-tighter">
                               Read Insight <ChevronRight size={14} />
                             </div>

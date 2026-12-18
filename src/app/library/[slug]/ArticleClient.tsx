@@ -11,6 +11,7 @@ import {
 import Link from "next/link";
 
 import { mockArticles, type Article } from "@/constants/article";
+import { formatLibraryDate } from "@/utils/libraryDate";
 import { db, auth, googleProvider } from "@/lib/firebase";
 import { doc, getDoc, setDoc, increment, arrayUnion } from "firebase/firestore";
 import { onAuthStateChanged, signInWithPopup, User as FirebaseUser } from "firebase/auth";
@@ -334,7 +335,7 @@ export default function ArticleClient({ slug, initialArticle }: Props) {
           <div className="flex flex-wrap items-center gap-8 text-slate-500 text-[11px] font-black uppercase tracking-widest border-y border-white/5 py-6">
             <div className="flex items-center gap-2.5">
               <Calendar size={14} className="text-amber-500/40" />
-              <span>{article.date}</span>
+              <span>{formatLibraryDate(article.date)}</span>
             </div>
             <div className="flex items-center gap-2.5">
               <Clock size={14} className="text-amber-500/40" />
