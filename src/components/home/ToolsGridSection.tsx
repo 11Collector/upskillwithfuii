@@ -134,7 +134,7 @@ export default function ToolsGridSection({ t }: ToolsGridSectionProps) {
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-3">
         {tools.map((tool, index) => (
           <Link key={tool.id} href={(tool as any).infoPath || `${tool.path}/info`} className="block h-full group">
-            <div className="relative flex h-full min-h-[210px] cursor-pointer flex-col overflow-hidden rounded-[1.65rem] border border-white bg-white p-4 shadow-[0_14px_40px_rgba(15,23,42,0.06)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_22px_60px_rgba(15,23,42,0.12)] sm:min-h-[230px] sm:rounded-[2rem] sm:p-6 [&_.tool-gimmick]:mt-2 [&_.tool-gimmick]:max-w-full [&_.tool-gimmick]:px-2 [&_.tool-gimmick]:py-1 [&_.tool-gimmick]:text-[8px] [&_.tool-gimmick_span]:whitespace-nowrap sm:[&_.tool-gimmick]:mt-3 sm:[&_.tool-gimmick]:px-3 sm:[&_.tool-gimmick]:py-1.5 sm:[&_.tool-gimmick]:text-[10px]">
+            <div className="relative flex h-full min-h-[210px] cursor-pointer flex-col overflow-hidden rounded-[1.65rem] border border-white bg-white p-4 shadow-[0_14px_40px_rgba(15,23,42,0.06)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[0_22px_60px_rgba(15,23,42,0.12)] sm:min-h-[230px] sm:rounded-[2rem] sm:p-6 [&_.tool-gimmick]:mt-2 [&_.tool-gimmick]:flex-wrap [&_.tool-gimmick]:justify-center [&_.tool-gimmick]:text-center [&_.tool-gimmick]:leading-tight [&_.tool-gimmick]:max-w-full [&_.tool-gimmick]:px-2 [&_.tool-gimmick]:py-1 [&_.tool-gimmick]:text-[8px] [&_.tool-gimmick_span]:min-w-0 [&_.tool-gimmick_span]:whitespace-normal [&_.tool-gimmick_span]:break-words sm:[&_.tool-gimmick]:mt-3 sm:[&_.tool-gimmick]:flex-nowrap sm:[&_.tool-gimmick]:px-3 sm:[&_.tool-gimmick]:py-1.5 sm:[&_.tool-gimmick]:text-[10px] sm:[&_.tool-gimmick_span]:whitespace-nowrap">
               <div
                 className={`absolute inset-0 opacity-70 ${
                   index % 6 === 0
@@ -173,7 +173,7 @@ export default function ToolsGridSection({ t }: ToolsGridSectionProps) {
                 <p className="mt-2 min-h-[44px] text-[11px] font-bold leading-relaxed text-slate-500 sm:min-h-[48px] sm:text-sm">
                   {tool.desc}
                 </p>
-                <div className="mt-3 min-h-[28px] overflow-hidden sm:mt-5 sm:min-h-[36px]">
+                <div className="mt-3 min-h-[28px] sm:mt-5 sm:min-h-[36px]">
                   <div className="inline-flex max-w-full">{tool.gimmickUI}</div>
                 </div>
               </div>
