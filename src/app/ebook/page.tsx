@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Download, CheckCircle, ChevronRight, Lock, Sparkles, Users } from "lucide-react";
+import { Download, CheckCircle, ChevronRight, Lock, Sparkles } from "lucide-react";
 import Image from "next/image";
 import { Sarabun } from "next/font/google";
 import { onAuthStateChanged, signInWithPopup, User } from "firebase/auth";
@@ -36,22 +36,6 @@ export default function EbookPage() {
   const [checkingAccess, setCheckingAccess] = useState(true);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const [ebookOwnerCount, setEbookOwnerCount] = useState<number | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/ebook-count")
-      .then(async (response) => response.ok ? response.json() : null)
-      .then((data) => {
-        if (!cancelled && Number.isInteger(data?.count) && data.count > 0) {
-          setEbookOwnerCount(data.count);
-        }
-      })
-      .catch(() => {});
-
-    return () => { cancelled = true; };
-  }, []);
-
   useEffect(() => {
     const unsubscribeAuth = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
@@ -154,7 +138,7 @@ export default function EbookPage() {
       document.body.appendChild(link);
       link.click();
       link.remove();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (error) {
       setErrorMsg(error instanceof Error ? error.message : "ดาวน์โหลดไม่สำเร็จ ลองใหม่อีกครั้งนะครับ");
     } finally {
@@ -190,7 +174,7 @@ export default function EbookPage() {
             style={{ background: "#7B1818", color: "#fff", opacity: downloading ? 0.65 : 1 }}
           >
             <Download size={16} />
-            {downloading ? "กำลังดาวน์โหลด..." : "Download E-Book"}
+            {downloading ? "กำลังดาวน์โหลด..." : "ดาวน์โหลด E-Book (PDF)"}
           </button>
         </motion.div>
       ) : (
@@ -283,13 +267,6 @@ export default function EbookPage() {
               <p style={{ color: "#5a5a5a" }} className="text-sm leading-relaxed">
                 41 บทความพัฒนาตัวเอง<br className="hidden lg:block" /> จากคนธรรมดาที่เริ่มต้นแม้ยังไม่พร้อม
               </p>
-
-              {ebookOwnerCount !== null && (
-                <div className="inline-flex items-center gap-1.5 mt-3 px-3 py-1.5 rounded-full text-xs font-bold" style={{ background: "rgba(123,24,24,0.08)", color: "#7B1818" }}>
-                  <Users size={13} />
-                  มีผู้เป็นเจ้าของ E-Book แล้ว {ebookOwnerCount.toLocaleString("th-TH")} คน
-                </div>
-              )}
 
               <div className="flex flex-wrap items-center justify-center gap-2 mt-4">
                 <motion.div
