@@ -1228,6 +1228,20 @@ Day 21: [กิจกรรม]
 
         let currentStreak = userData.streakCount || 0;
 
+        const lastRolloverDate = userData.lastDailyRolloverDate || "";
+        const isSameRolloverDate = lastRolloverDate === todayStr;
+        if (
+          currentStreak === 0 &&
+          userData.lastQuestDate === todayStr &&
+          isSameRolloverDate &&
+          Array.isArray(userData.completedQuestIds) &&
+          userData.completedQuestIds.length >= 3
+        ) {
+          currentStreak = 1;
+          void setDoc(doc(db, "users", currentUser.uid), { streakCount: 1 }, { merge: true })
+            .catch((error) => console.error("Streak repair failed:", error));
+        }
+
         if (userData.lastQuestDate) {
           const lastDate = new Date(userData.lastQuestDate);
           const todayDate = new Date(todayStr);
@@ -1242,9 +1256,6 @@ Day 21: [กิจกรรม]
         setStreakCount(currentStreak);
         setLastQuestDate(userData.lastQuestDate || "");
         setPotXP(userData.potXP || 0);
-
-        const lastRolloverDate = userData.lastDailyRolloverDate || "";
-        const isSameRolloverDate = lastRolloverDate === todayStr;
 
         if (isSameRolloverDate) {
           setCompletedQuests(userData.completedQuestIds || []);
@@ -3915,6 +3926,8 @@ Day 21: [กิจกรรม]
             newStreak += 1; // ต่อเนื่องจากเมื่อวาน
           } else if (diffDays > 1) {
             newStreak = 1; // ขาดช่วง (เมื่อวานทำไม่ครบ 3) เริ่มนับ 1 ใหม่
+          } else if (diffDays === 0) {
+            newStreak = Math.max(1, newStreak); // กู้ค่า Streak ถ้าวันนี้บันทึกเป้าหมายไว้แล้วแต่ตัวนับยังเป็น 0
           }
         } else {
           newStreak = 1; // ครั้งแรกสุดในระบบที่ทำครบ 3
