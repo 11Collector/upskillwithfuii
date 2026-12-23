@@ -1,4 +1,6 @@
 import { mockArticles } from "@/constants/article";
+import { getLibraryArticleBySlug } from "@/lib/library-articles";
+import { getLibraryDateTimestamp } from "@/utils/libraryDate";
 import ArticleClient from "./ArticleClient";
 
 export async function generateStaticParams() {
@@ -11,7 +13,8 @@ interface Props {
 
 export default async function ArticlePage({ params }: Props) {
   const { slug } = await params;
-  const article = mockArticles.find((a) => a.slug === slug) ?? null;
+  const article = await getLibraryArticleBySlug(slug);
+  const articleDate = article ? getLibraryDateTimestamp(article.date) : 0;
 
   const jsonLd = article
     ? {
@@ -33,8 +36,7 @@ export default async function ArticlePage({ params }: Props) {
             url: "https://www.upskilleveryday.com/og-default.png",
           },
         },
-        datePublished: article.date,
-        dateModified: article.date,
+        ...(articleDate ? { datePublished: new Date(articleDate).toISOString(), dateModified: new Date(articleDate).toISOString() } : {}),
         mainEntityOfPage: {
           "@type": "WebPage",
           "@id": `https://www.upskilleveryday.com/library/${article.slug}`,

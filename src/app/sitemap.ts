@@ -1,22 +1,12 @@
 import { MetadataRoute } from "next";
-import { mockArticles } from "@/constants/article";
+import { getLibraryArticlesForSitemap } from "@/lib/library-articles";
+import { getLibraryDateTimestamp } from "@/utils/libraryDate";
 
 const BASE_URL = "https://www.upskilleveryday.com";
 
-function thaiDateToDate(thaiDate: string): Date {
-  const MONTHS: Record<string, number> = {
-    "ม.ค.": 0,  "ก.พ.": 1,  "มี.ค.": 2,  "เม.ย.": 3,
-    "พ.ค.": 4,  "มิ.ย.": 5, "ก.ค.": 6,   "ส.ค.": 7,
-    "ก.ย.": 8,  "ต.ค.": 9,  "พ.ย.": 10,  "ธ.ค.": 11,
-  };
-  const parts = thaiDate.trim().split(/\s+/);
-  if (parts.length < 3) return new Date();
-  const [day, mon, year] = parts;
-  const month = MONTHS[mon] ?? 0;
-  return new Date(Number(year), month, Number(day));
-}
+export const revalidate = 3600;
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const staticPages: MetadataRoute.Sitemap = [
     { url: BASE_URL,                                   lastModified: new Date(), changeFrequency: "weekly",  priority: 1.0 },
     { url: `${BASE_URL}/library`,                      lastModified: new Date(), changeFrequency: "weekly",  priority: 0.9 },
@@ -27,12 +17,16 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { url: `${BASE_URL}/tools/khomsatsat`,             lastModified: new Date(), changeFrequency: "monthly", priority: 0.6 },
   ];
 
-  const articlePages: MetadataRoute.Sitemap = mockArticles.map((article) => ({
-    url:             `${BASE_URL}/library/${article.slug}`,
-    lastModified:    thaiDateToDate(article.date),
-    changeFrequency: "monthly",
-    priority:        0.8,
-  }));
+  const articles = await getLibraryArticlesForSitemap();
+  const articlePages: MetadataRoute.Sitemap = articles.map((article) => {
+    const dateTimestamp = getLibraryDateTimestamp(article.date);
+    return {
+      url:             `${BASE_URL}/library/${article.slug}`,
+      ...(dateTimestamp ? { lastModified: new Date(dateTimestamp) } : {}),
+      changeFrequency: "monthly",
+      priority:        0.8,
+    };
+  });
 
   return [...staticPages, ...articlePages];
 }
